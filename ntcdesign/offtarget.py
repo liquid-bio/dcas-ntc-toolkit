@@ -16,7 +16,7 @@ that mixes PAM patterns or spacer lengths needs one input file per combination.
 """
 import re
 import subprocess
-from collections import Counter, defaultdict
+from collections import defaultdict
 
 IUPAC = {"A": "A", "C": "C", "G": "G", "T": "T", "R": "AG", "Y": "CT",
          "S": "GC", "W": "AT", "K": "GT", "M": "AC", "B": "CGT", "D": "AGT",
@@ -204,13 +204,18 @@ def collect_hits(outputs, nuclease, spacers, region_index, vector_contigs,
     outputs: iterable of (path, ScanLayout). tss_index only supplies the gene
     name quoted in failure messages; the verdict depends on region membership.
     """
-    by_sequence = {spacer: name for name, spacer in spacers.items()}
+    # Several candidates may carry the same sequence; a hit belongs to all of
+    # them, so this maps to a list rather than to one name.
+    by_sequence = defaultdict(list)
+    for name, spacer in spacers.items():
+        by_sequence[spacer].append(name)
+
     hits = defaultdict(list)
     for path, layout in outputs:
         for query, field, position, dna, _strand, mismatches in parse(path):
             _, query_spacer = layout.split_hit(query.upper())
-            name = by_sequence.get(query_spacer)
-            if name is None:
+            names = by_sequence.get(query_spacer)
+            if not names:
                 continue
             chrom, genomic = _locus(field, position, windowed)
             pam, _ = layout.split_hit(dna)
@@ -226,7 +231,8 @@ def collect_hits(outputs, nuclease, spacers, region_index, vector_contigs,
                 record.update(
                     zone="regulatory" if (chrom, centre) in region_index
                     else "elsewhere", gene=gene, tss_offset=offset)
-            hits[name].append(record)
+            for name in names:
+                hits[name].append(dict(record))
     return hits
 
 

@@ -50,9 +50,17 @@ def read_csv(path):
 def read_spacer_map(path):
     """candidate_id -> spacer, from a CSV or a two-column TSV."""
     if str(path).endswith((".tsv", ".txt")):
+        mapping = {}
         with open(path) as fh:
-            return {line.split()[0]: line.split()[1]
-                    for line in fh if line.strip()}
+            for number, line in enumerate(fh, 1):
+                if not line.strip():
+                    continue
+                fields = line.split()
+                if len(fields) < 2:
+                    raise SystemExit(
+                        f"{path}:{number}: expected 'id<TAB>spacer', got {line!r}")
+                mapping[fields[0]] = fields[1]
+        return mapping
     rows = read_csv(path)
     key = next((c for c in rows[0] if c.lower() in screen.ID_COLUMNS),
                list(rows[0])[0])
@@ -166,6 +174,9 @@ def cmd_scan_input(args):
             manifest.append(dict(mode=args.mode, pam=pam, spacer_length=length,
                                  input=infile, output=outfile))
 
+    if not manifest:
+        raise SystemExit("no scans to write -- check that the candidate file "
+                         "has spacers and the config lists PAM patterns")
     write_manifest(f"{prefix}_manifest.tsv", manifest)
     with open(f"{prefix}_index.tsv", "w") as fh:
         for name, spacer in spacers.items():

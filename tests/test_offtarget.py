@@ -4,7 +4,7 @@ The 3'-PAM path and the mixed-length path have no counterpart in the run this
 package came from, so these tests are the only guard on them.
 """
 import pytest
-from conftest import CAS9_CONFIG, MINIMAL_CONFIG
+from conftest import CAS9_CONFIG
 
 from ntcdesign import config as cfg
 from ntcdesign.offtarget import (NucleaseLayout, ScanLayout, group_by_length,

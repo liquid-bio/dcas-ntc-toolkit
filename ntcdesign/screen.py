@@ -28,7 +28,8 @@ def read_fasta(text):
         if line.startswith(">"):
             if name is not None:
                 records.append((name, "".join(parts)))
-            name, parts = line[1:].split()[0] or f"seq{len(records) + 1}", []
+            header = line[1:].split()
+            name, parts = (header[0] if header else f"seq{len(records) + 1}"), []
         else:
             parts.append(line)
     if name is not None:
@@ -95,7 +96,7 @@ def screen(entries, ruleset, library=None, ddg_min=None, report_mutual=True,
             id=entry["id"], spacer=spacer, length=len(spacer),
             position=entry.get("position") or "",
             gc_percent=round(ruleset.gc_percent(spacer), 1)
-            if set(spacer) <= set("ACGT") else "",
+            if spacer and set(spacer) <= set("ACGT") else "",
             worst_junction_ddg=round(worst, 2), worst_junction=where,
             library_distance=nearest,
             sequence_verdict="PASS" if not bad else "FAIL",

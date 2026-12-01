@@ -72,7 +72,7 @@ long cluster jobs, so the steps exchange plain CSV and any scheduler can drive
 them.
 
 ```bash
-CFG=configs/mine.yaml
+CFG=configs/encas12a_two_spacer_array.yaml   # or your own copy
 
 # Sequence rules and junction folding
 ntc -c $CFG design generate -o candidates.csv

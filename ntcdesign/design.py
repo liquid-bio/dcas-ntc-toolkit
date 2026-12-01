@@ -12,6 +12,11 @@ from .constraints import hamming
 from .fold import fold, fold_inputs, worst_junction_ddg
 
 
+def gc_key(value):
+    """Canonical bin label, so 60, 60.0 and "60.0" are the same bin."""
+    return f"{float(value)}"
+
+
 def gc_counts(length, gc_low, gc_high):
     """GC base counts whose percentage falls inside the configured range."""
     return tuple(n for n in range(length + 1) if gc_low <= n / length * 100 <= gc_high)
@@ -117,9 +122,13 @@ def generate(ruleset, n_target, seed, library=None, min_mutual=8,
     for name, count in reasons.most_common():
         log(f"   {name:16s} {count:9d}  ({count / tries * 100:5.1f}%)")
 
-    needed = fold_inputs(kept, ruleset.junctions)
-    log(f"folding {len(needed)} sequences...")
-    energies = fold(needed, binary=rnafold) if ruleset.junctions else {}
+    if ruleset.junctions:
+        needed = fold_inputs(kept, ruleset.junctions)
+        log(f"folding {len(needed)} sequences...")
+        energies = fold(needed, binary=rnafold)
+    else:
+        log("no junctions configured -- skipping the folding gate")
+        energies = {}
 
     rows = []
     for spacer in kept:
@@ -178,22 +187,28 @@ def select(rows, n_final, gc_quota, weights, require_zero_hits=True, log=print):
 
     by_gc = defaultdict(list)
     for row in sorted(pool, key=lambda r: r["rank_score"]):
-        by_gc[f"{row['gc_percent']}"].append(row)
+        by_gc[gc_key(row["gc_percent"])].append(row)
 
-    allocated = {gc: min(n, len(by_gc[gc])) for gc, n in gc_quota.items()}
+    quota = {gc_key(gc): n for gc, n in gc_quota.items()}
+    unmatched = [gc for gc in quota if not by_gc[gc]]
+    if unmatched:
+        log(f"   WARNING: no candidate sits in GC bin(s) {', '.join(unmatched)}; "
+            f"available bins are {', '.join(sorted(by_gc))}")
+
+    allocated = {gc: min(n, len(by_gc[gc])) for gc, n in quota.items()}
     while sum(allocated.values()) < n_final:
-        room = {gc: len(by_gc[gc]) - allocated[gc] for gc in gc_quota
+        room = {gc: len(by_gc[gc]) - allocated[gc] for gc in quota
                 if len(by_gc[gc]) > allocated[gc]}
         if not room:
             break
-        pick = max(room, key=lambda gc: (gc_quota[gc] - allocated[gc], room[gc]))
+        pick = max(room, key=lambda gc: (quota[gc] - allocated[gc], room[gc]))
         allocated[pick] += 1
-    for gc in sorted(gc_quota):
-        if allocated[gc] != gc_quota[gc]:
+    for gc in sorted(quota):
+        if allocated[gc] != quota[gc]:
             log(f"   GC {gc}: allocated {allocated[gc]} "
-                f"(target {gc_quota[gc]}, supply {len(by_gc[gc])})")
+                f"(target {quota[gc]}, supply {len(by_gc[gc])})")
 
-    final = [r for gc in gc_quota for r in by_gc[gc][:allocated[gc]]]
+    final = [r for gc in quota for r in by_gc[gc][:allocated[gc]]]
     if len(final) < n_final:                   # top up from whatever is left
         used = {id(r) for r in final}
         final += [r for r in sorted(pool, key=lambda r: r["rank_score"])

@@ -117,3 +117,16 @@ def test_hits_from_several_scans_accumulate(tmp_path, ruleset):
                         {"c1": spacer}, regions, vector_contigs=set())["c1"]
     assert len(hits) == 2
     assert [h["bindable"] for h in hits] == [True, False]
+
+
+def test_two_candidates_sharing_a_sequence_both_receive_the_hit(tmp_path, ruleset):
+    """Indexing hits by sequence used to keep only the last candidate id, so a
+    duplicate silently came back with no hits and passed gates it should fail."""
+    spacer = clean_spacers(ruleset, 1)[0]
+    scan = tmp_path / "scan.tsv"
+    scan.write_text(f"NNNN{spacer}\tchr1\t100\tTTCA{spacer}\t+\t0\n")
+    hits = collect_hits([(scan, LAYOUT)], NUCLEASE, {"a": spacer, "b": spacer},
+                        RegionIndex({"chr1": [(0, 10_000)]}), vector_contigs=set())
+    assert sorted(hits) == ["a", "b"]
+    assert len(hits["a"]) == len(hits["b"]) == 1
+    assert gates(spacer, hits["a"], ruleset) and gates(spacer, hits["b"], ruleset)

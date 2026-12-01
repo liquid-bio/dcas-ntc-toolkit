@@ -10,6 +10,7 @@ from pathlib import Path
 import yaml
 
 from .constraints import RuleSet, compile_enzyme_sites, load_enzyme_sites
+from .design import gc_key
 from .offtarget import NucleaseLayout
 
 PACKAGE_DATA = Path(__file__).parent / "data"
@@ -96,11 +97,17 @@ class Config:
             also_scan=self.get("nuclease.pam.also_scan") or [])
 
     def gc_quota(self):
-        """-> {"52.2": 23, ...} from a list of {gc, n} entries."""
+        """-> {"52.2": 23, ...} from a list of {gc, n} entries.
+
+        Keys go through `gc_key` so that `gc: 60` and `gc: 60.0` mean the same
+        bin. Writing the integer form used to silently match nothing, which
+        dropped that bin's quota and let selection fall back to taking the
+        best-ranked candidates regardless of composition.
+        """
         quota = self.get("select.gc_quota") or []
-        if isinstance(quota, dict):           # tolerated, but keys must be exact
-            return {str(k): v for k, v in quota.items()}
-        return {str(entry["gc"]): entry["n"] for entry in quota}
+        entries = quota.items() if isinstance(quota, dict) \
+            else ((e["gc"], e["n"]) for e in quota)
+        return {gc_key(gc): n for gc, n in entries}
 
 
 def load(path):

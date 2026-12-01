@@ -133,3 +133,27 @@ def test_cli_works_without_rnafold_when_there_are_no_junctions(tmp_path):
     main(["-c", str(MINIMAL_CONFIG), "screen", str(src), "-o", str(out)])
     rows = list(csv.DictReader(open(out)))
     assert rows[0]["sequence_verdict"] == "PASS"
+
+
+# ---- regressions ------------------------------------------------------------
+def test_fasta_header_without_a_name_does_not_crash(tmp_path):
+    path = tmp_path / "x.fa"
+    path.write_text(f">\n{CLEAN}\n> \n{BAD_RE}\n")
+    got = read_spacers(path)
+    assert [e["spacer"] for e in got] == [CLEAN, BAD_RE]
+    assert all(e["id"] for e in got)          # some name was invented
+
+
+def test_empty_sequence_is_rejected_without_dividing_by_zero():
+    ruleset = cfg.load(MINIMAL_CONFIG).ruleset()
+    rows = screen(entries(("empty", "", None)), ruleset, log=lambda *a: None)
+    assert rows[0]["sequence_reasons"] == "alphabet"
+    assert rows[0]["gc_percent"] == ""
+
+
+def test_a_malformed_index_line_is_reported_with_its_line_number(tmp_path):
+    from ntcdesign.cli import read_spacer_map
+    path = tmp_path / "index.tsv"
+    path.write_text(f"c1\t{CLEAN}\nc2\n")
+    with pytest.raises(SystemExit, match="index.tsv:2"):
+        read_spacer_map(path)

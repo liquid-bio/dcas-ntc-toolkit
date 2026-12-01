@@ -165,3 +165,38 @@ def test_selection_is_ordered_and_identified():
 def test_gc_quota_parses_from_the_config_list_form():
     quota = cfg.load(MINIMAL_CONFIG).gc_quota()
     assert quota == {"45.0": 10, "55.0": 10}
+
+
+# ---- regressions ------------------------------------------------------------
+def test_gc_bin_labels_are_canonical():
+    """`gc: 60` and `gc: 60.0` must mean the same bin.
+
+    The integer form used to match nothing, which dropped that bin's quota and
+    let selection fall back to the best-ranked candidates regardless of
+    composition -- silently, with a full-size result set.
+    """
+    rows = ([row(f"a{i}", 52.2, mismatch=7) for i in range(10)] +
+            [row(f"b{i}", 60.0, mismatch=6) for i in range(10)])
+    for label in ("60", "60.0", 60, 60.0):
+        out = select(rows, n_final=4, gc_quota={"52.2": 2, label: 2},
+                     weights=WEIGHTS, log=lambda *a: None)
+        counts = {}
+        for r in out:
+            counts[str(r["gc_percent"])] = counts.get(str(r["gc_percent"]), 0) + 1
+        assert counts == {"52.2": 2, "60.0": 2}, label
+
+
+def test_a_gc_bin_with_no_candidates_is_reported(capsys):
+    messages = []
+    rows = [row(f"a{i}", 52.2) for i in range(5)]
+    select(rows, n_final=3, gc_quota={"52.2": 2, "99.0": 1}, weights=WEIGHTS,
+           log=messages.append)
+    assert any("no candidate sits in GC bin" in m and "99.0" in m
+               for m in messages), messages
+
+
+def test_config_gc_quota_canonicalises_integer_entries():
+    from ntcdesign.config import Config
+    quota = Config({"select": {"gc_quota": [{"gc": 60, "n": 5},
+                                            {"gc": 52.2, "n": 3}]}}).gc_quota()
+    assert quota == {"60.0": 5, "52.2": 3}
