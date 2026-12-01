@@ -1,0 +1,103 @@
+# enAsCas12a CRISPRa, two-spacer crRNA array.
+#
+# The settings the pipeline was developed and validated with. Copy and edit for
+# a different nuclease, array or genome; nothing in the package assumes this.
+
+architecture:
+  # A list: a library may mix lengths, and each spacer is judged at its own.
+  spacer_lengths: [23]
+
+  # The repeats flanking each spacer in the array, 5'->3' as cloned.
+  # DR3 is given in the antisense orientation it was supplied in.
+  direct_repeats:
+    DR1: GTCAAAAGACCTTTTTAATTTCTACTCTTGTAGAT
+    DR2: TAATTTCTACTGTCGTAGAT
+    DR3: ATCTACAAGAGTAGAAATTA
+
+  # Contexts a spacer must stay clean across. `left`/`right` name the repeat
+  # the spacer abuts; it is spliced at the open side.
+  junctions:
+    - {label: DR1_spacer, left: DR1}
+    - {label: spacer_DR2, right: DR2}
+    - {label: DR2_spacer, left: DR2}
+    - {label: spacer_DR3, right: DR3}
+
+  # Which junctions a spacer sees at each array position. Used by `screen`;
+  # a new design is held to all four so it can go in either position.
+  positions:
+    "1": [DR1_spacer, spacer_DR2]
+    "2": [DR2_spacer, spacer_DR3]
+
+nuclease:
+  pam:
+    side: 5prime              # Cas12a reads its PAM 5' of the protospacer
+    bindable: [TTYN, VTTV, TRTV]
+    also_scan: [NTTN, NNNN]   # NNNN is the PAM-agnostic superset used for gating
+  seed_length: 10             # PAM-proximal bases dCas binding depends on
+
+rules:
+  gc: [52.0, 65.3]            # 65.3 not 65.0: 15/23 = 65.217% must stay in range
+  max_homopolymer_run: 3
+  max_tandem_repeat: 5
+  max_palindrome: 5
+  forbidden_motifs: [TTTT]    # Pol III termination
+  junction_ddg_min: -2.0      # kcal/mol; more negative is rejected
+  # enzymes: two-column csv; defaults to the packaged 50-enzyme table
+
+distance:
+  min_to_library: 6           # Hamming to any real library spacer
+  min_mutual: 8               # Hamming between designed controls
+
+generate:
+  target_candidates: 5000
+  random_seed: 20260916
+
+search_region:
+  tss_upstream: 2000
+  tss_downstream: 1000
+  ccre_pad: 500
+
+seed_scan:
+  seed_mismatch: 2            # mismatches allowed inside the seed
+  max_total_mismatch: 6       # counted into n_hits_within_mismatch
+  min_total_mismatch: 6       # candidates below this do not reach the genome scan
+
+genome_scan:
+  max_mismatch: 3
+
+gates:
+  any_pam_max_mismatch: 2     # any hit this close fails, PAM not consulted
+  regulatory_mismatch: 3      # fails only with a bindable PAM inside the region
+  reject_vector_hits: true
+
+select:
+  n_final: 100
+  require_zero_genome_hits: true
+  # Proportions of the targeting library within the same GC range.
+  gc_quota:
+    - {gc: 52.2, n: 23}
+    - {gc: 56.5, n: 23}
+    - {gc: 60.9, n: 27}
+    - {gc: 65.2, n: 27}
+  weights:
+    genome_hits: 3
+    hits_bindable_pam: 5
+    hits_regulatory: 2
+    hits_within_mismatch: 2
+    min_total_mismatch: 4
+    mismatch_reference: 7     # the score counts down from this mismatch level
+    junction_ddg: 2
+
+tools:
+  rnafold: RNAfold
+  cas_offinder: cas-offinder
+
+# Supply your own. Nothing here ships with the package.
+reference:
+  fasta: null                 # genome plus any vector contigs, for Cas-OFFinder
+  fasta_index: null           # the .fai
+  annotation: null            # GTF or GFF3, for TSS positions
+  ccre_bed: null              # optional cCRE registry, same assembly as the fasta
+  region_bed: null            # optional: use this BED as the search region
+  vector_contigs: []          # contig names that are plasmid, not genome
+  library_spacers: null       # your real library spacers, one per line

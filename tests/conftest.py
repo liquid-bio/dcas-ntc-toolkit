@@ -8,7 +8,10 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-CONFIG = ROOT / "configs" / "encas12a_mcap_mm39.yaml"
+CONFIGS = ROOT / "configs"
+CONFIG = CONFIGS / "encas12a_two_spacer_array.yaml"
+CAS9_CONFIG = CONFIGS / "spcas9_single_spacer.yaml"
+MINIMAL_CONFIG = CONFIGS / "minimal.yaml"
 
 needs_rnafold = pytest.mark.skipif(
     shutil.which("RNAfold") is None, reason="RNAfold not on PATH")
@@ -16,7 +19,7 @@ needs_rnafold = pytest.mark.skipif(
 
 @pytest.fixture(scope="session")
 def config():
-    from ntc import config as cfg
+    from ntcdesign import config as cfg
     return cfg.load(CONFIG)
 
 
@@ -25,18 +28,24 @@ def ruleset(config):
     return config.ruleset()
 
 
-def clean_spacers(ruleset, n, seed=7):
+@pytest.fixture(scope="session")
+def nuclease(config):
+    return config.nuclease()
+
+
+def clean_spacers(ruleset, n, seed=7, length=None):
     """Spacers that satisfy every rule, drawn deterministically.
 
     Test material is generated rather than shipped: no real library or design
     sequence appears anywhere in this repository.
     """
-    from ntc.design import gc_counts, random_spacer
+    from ntcdesign.design import gc_counts, random_spacer
+    length = length or ruleset.default_length
     rng = random.Random(seed)
-    choices = gc_counts(ruleset.spacer_length, ruleset.gc_lo, ruleset.gc_hi)
+    choices = gc_counts(length, ruleset.gc_low, ruleset.gc_high)
     out = []
     while len(out) < n:
-        s = random_spacer(rng, ruleset.spacer_length, rng.choice(choices))
-        if not ruleset.check(s):
-            out.append(s)
+        spacer = random_spacer(rng, length, rng.choice(choices))
+        if not ruleset.violations(spacer):
+            out.append(spacer)
     return out

@@ -1,0 +1,80 @@
+# The smallest configuration that works: sequence rules only, no scaffold.
+#
+# Use this to check a set of spacers against composition and motif rules when
+# the construct has no repeat to collide with, or when you do not care about
+# the scaffold junction. With `junctions` empty, no folding is done and RNAfold
+# is not needed at all.
+#
+# Spacer lengths is a list, so a mixed-length set is screened in one pass.
+
+architecture:
+  spacer_lengths: [19, 20, 21, 22, 23]
+  junctions: []
+
+nuclease:
+  pam:
+    side: 5prime
+    bindable: [TTTV]
+  seed_length: 10
+
+rules:
+  gc: [30.0, 75.0]
+  max_homopolymer_run: 4
+  max_tandem_repeat: 6
+  max_palindrome: 6
+  forbidden_motifs: [TTTT]
+  junction_ddg_min: -2.0
+
+distance:
+  min_to_library: 5
+  min_mutual: 6
+
+generate:
+  target_candidates: 1000
+  random_seed: 1
+
+search_region:
+  tss_upstream: 2000
+  tss_downstream: 1000
+  ccre_pad: 500
+
+seed_scan:
+  seed_mismatch: 2
+  max_total_mismatch: 6
+  min_total_mismatch: 5
+
+genome_scan:
+  max_mismatch: 3
+
+gates:
+  any_pam_max_mismatch: 2
+  regulatory_mismatch: 3
+  reject_vector_hits: true
+
+select:
+  n_final: 20
+  require_zero_genome_hits: true
+  gc_quota:
+    - {gc: 45.0, n: 10}
+    - {gc: 55.0, n: 10}
+  weights:
+    genome_hits: 3
+    hits_bindable_pam: 5
+    hits_regulatory: 2
+    hits_within_mismatch: 2
+    min_total_mismatch: 4
+    mismatch_reference: 7
+    junction_ddg: 2
+
+tools:
+  rnafold: RNAfold
+  cas_offinder: cas-offinder
+
+reference:
+  fasta: null
+  fasta_index: null
+  annotation: null
+  ccre_bed: null
+  region_bed: null
+  vector_contigs: []
+  library_spacers: null

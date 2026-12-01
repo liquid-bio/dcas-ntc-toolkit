@@ -7,19 +7,18 @@ live here and skip unless pointed at the data:
 
     NTC_REFERENCE_RUN=/path/to/run pytest tests/test_against_reference_run.py
 
-The directory is expected to contain
+The directory is expected to hold the original run's own file names:
 
-    designed_phase1.csv        cand_id, ntc23, gc_pct, worst_junction_ddg, ...
+    designed_phase1.csv        cand_id, ntc23, gc_pct, worst_junction_ddg
     targeting_spacers_23nt.txt one library spacer per line
-    final/index.tsv            cand_id and spacer, one per line
+    final/index.tsv            cand_id and spacer per line
     final/phase2.csv           cand_id, ntc23, min_total_mm, n_le6
-    final/scan_NNNN.tsv        PAM-agnostic Cas-OFFinder output
+    final/scan_NNNN.tsv        PAM-agnostic Cas-OFFinder output, whole contigs
     final/search_regions.txt   chrom:start-end per line
-    final/expected_final.csv   ntc_id, cand_id, ntc23, rank_score, ...
+    final/expected_final.csv   ntc_id, cand_id, ntc23, rank_score
 
-When this last ran against the original dataset it reproduced it exactly:
-3,113 phase 1 spacers in the same order with identical GC and folding values,
-and the same 100 selected controls with the same identifiers and scores.
+Those columns predate the current names, so the fixtures are translated here
+rather than making the package carry aliases.
 """
 import csv
 import os
@@ -28,9 +27,9 @@ from pathlib import Path
 import pytest
 from conftest import CONFIG, needs_rnafold
 
-from ntc import config as cfg
-from ntc.cli import main
-from ntc.design import LibraryDistance, generate
+from ntcdesign import config as cfg
+from ntcdesign.cli import main
+from ntcdesign.design import LibraryDistance, generate
 
 RUN = os.environ.get("NTC_REFERENCE_RUN")
 
@@ -42,58 +41,72 @@ def path(*parts):
     return Path(RUN).joinpath(*parts)
 
 
-def read(p):
-    with open(p) as fh:
+def read(source):
+    with open(source) as fh:
         return list(csv.DictReader(fh))
+
+
+def write(destination, columns, rows):
+    with open(destination, "w", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(columns)
+        writer.writerows(rows)
+    return destination
 
 
 @needs_rnafold
 def test_phase1_is_reproduced_exactly():
-    c = cfg.load(CONFIG)
-    rs = c.ruleset()
+    config = cfg.load(CONFIG)
+    ruleset = config.ruleset()
     library = LibraryDistance(
         [l.strip() for l in open(path("targeting_spacers_23nt.txt")) if l.strip()],
-        rs.spacer_length, c["distance.min_to_library"])
+        config["distance.min_to_library"])
 
-    rows, _ = generate(rs, n_target=c["design.n_candidates"],
-                       seed=c["design.random_seed"], library=library,
-                       min_mutual=c["distance.min_mutual"],
-                       ddg_min=c["rules.junction_ddg_min"], log=lambda *x: None)
+    rows, _ = generate(ruleset,
+                       n_target=config["generate.target_candidates"],
+                       seed=config["generate.random_seed"], library=library,
+                       min_mutual=config["distance.min_mutual"],
+                       ddg_min=config["rules.junction_ddg_min"],
+                       log=lambda *a: None)
 
-    want = read(path("designed_phase1.csv"))
-    assert [r["spacer"] for r in rows] == [r["ntc23"] for r in want]
-    for got, exp in zip(rows, want):
-        assert got["gc_pct"] == float(exp["gc_pct"])
-        assert got["worst_junction_ddg"] == float(exp["worst_junction_ddg"])
-
-
-def normalise_seed_scores(src, dst):
-    """The reference run called these columns n_le6 and n_seed0."""
-    rows = read(src)
-    with open(dst, "w", newline="") as fh:
-        w = csv.writer(fh)
-        w.writerow(["cand_id", "spacer", "min_total_mm", "n_le_max"])
-        for r in rows:
-            w.writerow([r["cand_id"], r.get("spacer") or r["ntc23"],
-                        r["min_total_mm"], r.get("n_le_max") or r["n_le6"]])
-    return dst
+    expected = read(path("designed_phase1.csv"))
+    assert [r["spacer"] for r in rows] == [r["ntc23"] for r in expected]
+    for got, want in zip(rows, expected):
+        assert got["gc_percent"] == float(want["gc_pct"])
+        assert got["worst_junction_ddg"] == float(want["worst_junction_ddg"])
 
 
 def test_selection_is_reproduced_exactly(tmp_path):
+    candidates = write(
+        tmp_path / "candidates.csv",
+        ["candidate_id", "spacer", "gc_percent", "worst_junction_ddg"],
+        [(r["cand_id"], r["ntc23"], r["gc_pct"], r["worst_junction_ddg"])
+         for r in read(path("designed_phase1.csv"))])
+
+    seed_scores = write(
+        tmp_path / "seed_scores.csv",
+        ["candidate_id", "spacer", "min_total_mismatch", "n_hits_within_mismatch"],
+        [(r["cand_id"], r["ntc23"], r["min_total_mm"], r["n_le6"])
+         for r in read(path("final", "phase2.csv"))])
+
+    manifest = tmp_path / "manifest.tsv"
+    manifest.write_text(
+        "mode\tpam\tspacer_length\tinput\toutput\n"
+        f"full\tNNNN\t23\t-\t{path('final', 'scan_NNNN.tsv')}\n")
+
     out = tmp_path / "final.csv"
-    seed_scores = normalise_seed_scores(path("final", "phase2.csv"),
-                                        tmp_path / "phase2.csv")
     main(["-c", str(CONFIG), "design", "finalize",
-          "--candidates", str(path("designed_phase1.csv")),
+          "--candidates", str(candidates),
           "--seed-scores", str(seed_scores),
           "--index", str(path("final", "index.tsv")),
-          "--scan", str(path("final", "scan_NNNN.tsv")),
+          "--manifest", str(manifest),
           "--regions", str(path("final", "search_regions.txt")),
           "-o", str(out)])
 
     got, want = read(out), read(path("final", "expected_final.csv"))
     assert len(got) == len(want)
     assert [r["spacer"] for r in got] == [r["ntc23"] for r in want]
-    assert [r["ntc_id"] for r in got] == [r["ntc_id"] for r in want]
     assert [float(r["rank_score"]) for r in got] == \
            [float(r["rank_score"]) for r in want]
+    # identifiers are positional, so the nth control must be the nth row
+    assert [r["control_id"][-3:] for r in got] == [r["ntc_id"][-3:] for r in want]

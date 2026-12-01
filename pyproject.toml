@@ -3,22 +3,28 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cas12a-ntc-toolkit"
-version = "0.1.0"
-description = "Design and screening of non-targeting control spacers for CRISPR activation screens"
+name = "dcas-ntc-toolkit"
+version = "0.2.0"
+description = "Design and screening of non-targeting control spacers for dCas effector screens (CRISPRa, CRISPRi)"
 readme = "README.md"
 requires-python = ">=3.9"
 license = {text = "MIT"}
+authors = [{name = "Xiang Li"}]
+keywords = ["CRISPR", "CRISPRa", "CRISPRi", "dCas9", "Cas12a",
+            "non-targeting control", "guide RNA design", "off-target"]
 dependencies = ["pyyaml>=5.4"]
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
 
+[project.urls]
+Source = "https://github.com/liquid-bio/dcas-ntc-toolkit"
+
 [project.scripts]
-ntc = "ntc.cli:main"
+ntc = "ntcdesign.cli:main"
 
 [tool.setuptools]
-packages = ["ntc"]
+packages = ["ntcdesign"]
 
 [tool.setuptools.package-data]
-ntc = ["data/*.csv"]
+ntcdesign = ["data/*.csv"]

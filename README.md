@@ -1,17 +1,17 @@
-# cas12a-ntc-toolkit
+# dcas-ntc-toolkit
 
-Design and screening of non-targeting control (NTC) spacers for CRISPR
-activation screens.
+Design and screening of non-targeting control (NTC) spacers for dCas effector
+screens — CRISPRa, CRISPRi, or anything else where a catalytically dead Cas is
+recruited rather than cutting.
 
-For an activator, the off-target question is not whether a guide binds
-somewhere in the genome. A catalytically dead Cas bound to the middle of an
-intron does nothing. The question is whether it binds somewhere that changes
-transcription. This toolkit therefore fails a candidate only when a near-match
-is **close in sequence**, carries a **PAM the nuclease can bind**, and sits
-**inside a regulatory region** — all three at once. Guides are not discarded for
-seed-level similarity alone, because seed matches inside regulatory regions turn
-out to be ubiquitous background for every guide (see
-[docs/method.md](docs/method.md)).
+For an effector, the off-target question is not whether a guide binds somewhere
+in the genome. A dCas parked in the middle of an intron does nothing. The
+question is whether it binds somewhere that changes transcription. A candidate
+is therefore failed only when a near-match is **close in sequence**, carries a
+**PAM the nuclease can bind**, and sits **inside a regulatory region** — all
+three at once. Guides are not discarded for seed-level similarity alone,
+because seed matches inside regulatory regions turn out to be ubiquitous
+background for every guide (see [docs/method.md](docs/method.md)).
 
 Two workflows:
 
@@ -36,107 +36,122 @@ Two external tools are needed for the full pipeline and are not bundled:
 - [ViennaRNA](https://www.tbi.univie.ac.at/RNA/) (`RNAfold`) — junction folding energy
 - [Cas-OFFinder](https://github.com/snugel/cas-offinder) — genome-wide off-target search
 
-`ntc screen` needs only RNAfold. `ntc design` needs both.
+`ntc screen` needs RNAfold only when the architecture has scaffold junctions to
+fold; with `junctions: []` it needs neither.
 
 ## Quick start
 
 ### Screening spacers you already have
 
 ```bash
-ntc screen -c configs/encas12a_mcap_mm39.yaml examples/demo_spacers.csv -o report.csv
+ntc screen -c configs/encas12a_two_spacer_array.yaml examples/demo_spacers.csv -o report.csv
 ```
 
-Input is a CSV with `id,spacer[,position]`, or a plain list of one spacer per
-line. The report gives a verdict per spacer and names every rule that fired:
+Input can be FASTA, CSV, TSV, or a bare list of one spacer per line. Lengths may
+be mixed; each spacer is judged at its own length. The report gives a verdict
+per spacer and names every rule that fired:
 
 ```
-id,spacer,position,gc_pct,worst_junction_ddg,sequence_verdict,sequence_reasons
-demo01,CAGCGATCCCATCTAAGGGATTC,1,52.2,0.0,PASS,
-demo02,CAGGTCTCCCATCTAAGGGATTC,1,52.2,-3.2,FAIL,RE
-demo07,ATAAATCCGAGTTTAATACTTTC,2,26.1,-0.0,FAIL,GC
+id,spacer,length,position,gc_percent,worst_junction_ddg,sequence_verdict,sequence_reasons
+demo01,CAGCGATCCCATCTAAGGGATTC,23,1,52.2,0.0,PASS,
+demo02,CAGGTCTCCCATCTAAGGGATTC,23,1,52.2,-3.2,FAIL,RE
+demo07,ATAAATCCGAGTTTAATACTTTC,23,2,26.1,-0.0,FAIL,GC
 ```
 
-`position` matters: a spacer in an array only ever abuts the repeats of the
-position it is cloned into, so only those junctions are checked. Omit it and all
-junctions are checked, which is the standard a new design must meet to be usable
-in either position.
+`position` matters: a spacer in an array only abuts the repeats of the position
+it is cloned into, so only those junctions are checked. Omit it and all
+junctions are checked, which is the standard a new design must meet to be
+usable in either position.
 
 ### Designing a new set
 
-The off-target scans are long cluster jobs, so `design` is split into steps that
-hand plain CSV to each other. Drive them with whatever scheduler you use.
+A Cas-OFFinder run fixes one PAM pattern and one spacer length, so `scan-input`
+writes one input file per combination together with a manifest. Later steps read
+the manifest instead of guessing how each output should be parsed. The scans are
+long cluster jobs, so the steps exchange plain CSV and any scheduler can drive
+them.
 
 ```bash
 CFG=configs/mine.yaml
 
-# Phase 1 — random spacers that satisfy every sequence rule
-ntc -c $CFG design generate -o phase1.csv
+# Sequence rules and junction folding
+ntc -c $CFG design generate -o candidates.csv
 
 # Build the regulatory search region once per genome
 ntc -c $CFG regions -o search_regions.txt
 
-# Phase 2 — seed scan, ranks candidates by binding-level background
-ntc -c $CFG design scan-input --mode seed --candidates phase1.csv --prefix seed
-#   ... run cas-offinder on seed_in_*.txt ...
-ntc -c $CFG design score-seed --candidates phase1.csv --outputs seed_out_*.tsv \
-    -o phase2.csv --pass-out phase2_survivors.csv
+# Seed scan: ranks candidates by binding-level background
+ntc -c $CFG design scan-input --mode seed --candidates candidates.csv --prefix seed
+ntc -c $CFG design run-scans --manifest seed_manifest.tsv        # or your own scheduler
+ntc -c $CFG design score-seed --candidates candidates.csv --manifest seed_manifest.tsv \
+    -o seed_scores.csv --pass-out survivors.csv
 
-# Phase 3 — full-length scan, gates, and selection
-ntc -c $CFG design scan-input --mode full --candidates phase2_survivors.csv --prefix p3
-#   ... run cas-offinder on p3_in_*.txt ...
-ntc -c $CFG design finalize --candidates phase1.csv --seed-scores phase2.csv \
-    --index p3_index.tsv --scan p3_out_NNNN.tsv --regions search_regions.txt \
-    -o final.csv --all-out all_screened.csv
+# Full-length scan, gates, and selection
+ntc -c $CFG design scan-input --mode full --candidates survivors.csv --prefix full
+ntc -c $CFG design run-scans --manifest full_manifest.tsv
+ntc -c $CFG design finalize --candidates candidates.csv --seed-scores seed_scores.csv \
+    --index full_index.tsv --manifest full_manifest.tsv --regions search_regions.txt \
+    -o controls.csv --all-out all_screened.csv
 ```
+
+`run-scans` is a convenience that shells out to Cas-OFFinder row by row. On a
+cluster you will usually submit the manifest rows yourself instead.
 
 ## Configuration
 
 Everything nuclease-, genome- and library-specific lives in one YAML file.
 Nothing in the package hardcodes a species, a vector, or a laboratory's library.
-Start from [`configs/encas12a_mcap_mm39.yaml`](configs/encas12a_mcap_mm39.yaml),
-which is annotated throughout.
+
+| Config | What it is |
+|---|---|
+| [`encas12a_two_spacer_array.yaml`](configs/encas12a_two_spacer_array.yaml) | The validated reference setup: 5′ PAM, 23 nt, four array junctions |
+| [`spcas9_single_spacer.yaml`](configs/spcas9_single_spacer.yaml) | 3′ PAM, 20 nt, one sgRNA scaffold junction |
+| [`minimal.yaml`](configs/minimal.yaml) | Sequence rules only — no scaffold, mixed lengths, no RNAfold |
 
 The parts you are most likely to change:
 
 ```yaml
 architecture:
-  spacer_length: 23
-  direct_repeats: {DR1: ..., DR2: ..., DR3: ...}   # your crRNA scaffold
+  spacer_lengths: [23]                             # a list; mixed lengths are fine
+  direct_repeats: {DR1: ..., DR2: ...}             # your scaffold
+  junctions: [{label: DR1_spacer, left: DR1}]      # empty list = no scaffold checks
 nuclease:
   pam:
     side: 5prime                                   # 3prime for Cas9
-    bindable: [TTYN, VTTV, TRTV]
-  seed: {length: 10}
+    bindable: [TTYN, VTTV, TRTV]                   # patterns may differ in length
+  seed_length: 10
 gates:
-  pam_agnostic_max_mm: 2
-  pam_compat_region_mm: 3
+  any_pam_max_mismatch: 2
+  regulatory_mismatch: 3
 ```
 
 ### What you must supply
 
-Nothing in `reference:` ships with the package:
+Nothing under `reference:` ships with the package:
 
 | Setting | What it is |
 |---|---|
 | `fasta` / `fasta_index` | Genome, plus any vector contigs you want flagged |
-| `gtf` | Gene models, for TSS positions |
+| `annotation` | Gene models for TSS positions — GTF or GFF3 |
 | `ccre_bed` | Optional cCRE registry; without it the region is TSS windows only |
+| `region_bed` | Optional: use this BED as the search region and skip building one |
 | `vector_contigs` | Contig names that are plasmid rather than genome |
 | `library_spacers` | Your real library spacers, one per line |
 
-`library_spacers` is used for one rule: a control must stay at least
-`distance.min_to_library` mismatches from every real guide, so sequencing error
-cannot cause a control to be miscalled as a targeting guide. Leave it unset and
-the rule is skipped with a warning.
+`library_spacers` drives one rule: a control must stay at least
+`distance.min_to_library` mismatches from every real guide of the same length,
+so sequencing error cannot cause a control to be miscalled as a targeting
+guide. Leave it unset and the rule is skipped with a warning.
 
 ## Thresholds are not transferable
 
-The one number most worth re-deriving for your own data is
-`phase2.min_region_total_mm`. It is read off the observed mismatch distribution,
-not taken from the literature. In the reference run, widening the search region
-from 90.6 Mb to 818.3 Mb moved the median minimum mismatch from 6 to 5; carrying
-the old threshold across would have left one candidate standing out of 3,113.
-Change the search region and you must re-derive the threshold.
+The number most worth re-deriving for your own data is
+`seed_scan.min_total_mismatch`. It is read off the observed mismatch
+distribution, which `score-seed` prints, not taken from the literature. In the
+reference run, widening the search region from 90.6 Mb to 818.3 Mb moved the
+median minimum mismatch from 6 to 5; carrying the old threshold across would
+have left one candidate standing out of 3,113. Change the search region and you
+must re-derive the threshold.
 
 ## Tests
 
@@ -147,14 +162,15 @@ pytest tests/
 Tests generate their own sequences. No real library or design sequence is
 distributed with this repository, so the suite covers behaviour rather than
 replaying a stored result: each sequence rule firing on exactly what it should,
-the three off-target conditions being required together, the library-distance
-index being exact at its pigeonhole boundary, and selection honouring the
-zero-hit requirement and the GC quota.
+the three off-target conditions being required together, scans staying matched
+to their own PAM length and spacer length, the library-distance index being
+exact at its pigeonhole boundary, and selection honouring the zero-hit
+requirement and the GC quota.
 
 The pipeline was validated bit-exactly against the private run it was extracted
-from — 3,113 phase 1 spacers in the same order with identical GC and folding
-values, and the same 100 selected controls with the same identifiers and
-scores. Those checks ship in
+from — 3,113 candidates in the same order with identical GC and folding values,
+and the same 100 selected controls with the same ranking scores. Those checks
+ship in
 [`tests/test_against_reference_run.py`](tests/test_against_reference_run.py)
 and skip unless pointed at the data:
 

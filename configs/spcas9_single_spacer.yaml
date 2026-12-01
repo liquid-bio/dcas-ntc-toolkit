@@ -1,0 +1,86 @@
+# SpCas9 dCas9 effector (CRISPRa or CRISPRi), single 20-nt spacer.
+#
+# Differs from the Cas12a config in three ways that matter: the PAM sits 3' of
+# the protospacer, the seed is therefore at the 3' end, and a single-spacer
+# vector has one scaffold junction instead of four.
+
+architecture:
+  spacer_lengths: [20]
+
+  direct_repeats:
+    # The first bases of the sgRNA scaffold, immediately 3' of the spacer.
+    scaffold: GTTTTAGAGCTAGAAATAGCAAGTTAAAATAAGGC
+
+  junctions:
+    - {label: spacer_scaffold, right: scaffold}
+
+nuclease:
+  pam:
+    side: 3prime              # Cas9 reads its PAM 3' of the protospacer
+    bindable: [NGG]
+    also_scan: [NAG, NNN]     # NAG is weakly bindable; NNN is the superset
+  seed_length: 12             # PAM-proximal, so the 3' 12 nt
+
+rules:
+  gc: [40.0, 75.0]
+  max_homopolymer_run: 4
+  max_tandem_repeat: 6
+  max_palindrome: 6
+  forbidden_motifs: [TTTT]
+  junction_ddg_min: -2.0
+
+distance:
+  min_to_library: 5
+  min_mutual: 8
+
+generate:
+  target_candidates: 5000
+  random_seed: 1
+
+search_region:
+  tss_upstream: 2000
+  tss_downstream: 1000
+  ccre_pad: 500
+
+seed_scan:
+  seed_mismatch: 2
+  max_total_mismatch: 6
+  min_total_mismatch: 5       # re-derive this from your own distribution
+
+genome_scan:
+  max_mismatch: 3
+
+gates:
+  any_pam_max_mismatch: 2
+  regulatory_mismatch: 3
+  reject_vector_hits: true
+
+select:
+  n_final: 100
+  require_zero_genome_hits: true
+  gc_quota:
+    - {gc: 45.0, n: 25}
+    - {gc: 50.0, n: 25}
+    - {gc: 55.0, n: 25}
+    - {gc: 60.0, n: 25}
+  weights:
+    genome_hits: 3
+    hits_bindable_pam: 5
+    hits_regulatory: 2
+    hits_within_mismatch: 2
+    min_total_mismatch: 4
+    mismatch_reference: 7
+    junction_ddg: 2
+
+tools:
+  rnafold: RNAfold
+  cas_offinder: cas-offinder
+
+reference:
+  fasta: null
+  fasta_index: null
+  annotation: null
+  ccre_bed: null
+  region_bed: null
+  vector_contigs: []
+  library_spacers: null

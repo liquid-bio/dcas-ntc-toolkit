@@ -139,12 +139,12 @@ against a malformed search pattern silently returning nothing.
 Ranking uses off-target quality only:
 
 ```
-score = genome_hits        × 3
-      + hits_compat        × 5
-      + hits_in_region     × 2
-      + region_n_le_max    × 2
-      + (7 − region_min_total_mm) × 4
-      + max(0, −ddG − 1)   × 2
+score = n_genome_hits            × 3
+      + n_hits_bindable_pam      × 5
+      + n_hits_regulatory        × 2
+      + n_hits_within_mismatch   × 2
+      + (7 − min_total_mismatch) × 4
+      + max(0, −ddG − 1)         × 2
 ```
 
 Lower is better. Folding energy appears twice by design: a hard gate in stage 1,
@@ -158,8 +158,34 @@ that and had to be corrected.
 
 ## Thresholds are read off the data
 
-`min_region_total_mm` is set from the observed distribution, not the literature.
+`seed_scan.min_total_mismatch` is set from the observed distribution, not the literature.
 Widening the search region from 90.6 Mb to 818.3 Mb shifted the median minimum
 mismatch from 6 to 5; carrying the narrow-region threshold over would have left
 a single candidate out of 3,113. Any change to the search region requires
 re-deriving this threshold.
+
+## Adapting to another nuclease
+
+Three things move together and are all configuration.
+
+**Where the PAM sits.** Cas12a reads its PAM 5′ of the protospacer, Cas9 3′ of
+it. `nuclease.pam.side` flips the layout, which in turn decides which end the
+seed is on — the seed is PAM-proximal by definition, so it follows the PAM
+rather than being specified separately.
+
+**Which PAMs count as bindable.** `nuclease.pam.bindable` is the set used by
+gate G2; `also_scan` holds patterns that are scanned but not treated as
+evidence of binding, including the all-N superset the gating pass uses.
+Patterns may differ in length — each (PAM, spacer length) pair becomes its own
+Cas-OFFinder run, because a single run fixes both.
+
+**What the spacer is spliced into.** `architecture.junctions` lists the
+contexts a spacer must stay clean across. A single-spacer sgRNA vector has one;
+the two-spacer array in the reference run has four. An empty list turns the
+junction checks and the folding gate off entirely, which is the right setting
+when there is no scaffold to collide with.
+
+Spacer length is a list rather than a value, so a library that mixes lengths is
+handled in one pass. Length-sensitive comparisons stay within a length: Hamming
+distance is not defined across lengths, and a readout of a different length is
+already distinguishable from the guides it might otherwise be confused with.

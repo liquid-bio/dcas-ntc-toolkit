@@ -5,10 +5,11 @@ violation, so each case isolates a single rule. None of them comes from a real
 library or a real design.
 """
 import pytest
-from conftest import clean_spacers
+from conftest import MINIMAL_CONFIG, clean_spacers
 
-from ntc.constraints import (RuleSet, max_homopolymer, max_palindrome,
-                             max_tandem, rc)
+from ntcdesign import config as cfg
+from ntcdesign.constraints import (RuleSet, max_homopolymer, max_palindrome,
+                                   max_tandem_repeat, reverse_complement)
 
 CLEAN = "CAGCGATCCCATCTAAGGGATTC"
 
@@ -23,17 +24,18 @@ SINGLE_RULE = [
 
 
 def test_clean_spacer_passes(ruleset):
-    assert ruleset.check(CLEAN) == []
+    assert ruleset.violations(CLEAN) == []
 
 
 @pytest.mark.parametrize("spacer,expected", SINGLE_RULE)
 def test_each_rule_fires_alone(ruleset, spacer, expected):
-    assert set(ruleset.check(spacer)) == expected
+    assert set(ruleset.violations(spacer)) == expected
 
 
 def test_tttt_also_counts_as_a_homopolymer(ruleset):
     """TTTT is four identical bases, so both rules fire. That is correct."""
-    assert set(ruleset.check("CCCATCAGCGAGTTTTTATCGCC")) == {"TTTT", "homopolymer"}
+    assert set(ruleset.violations("CCCATCAGCGAGTTTTTATCGCC")) == \
+        {"TTTT", "homopolymer"}
 
 
 def test_junction_rules_catch_what_the_spacer_alone_does_not(ruleset):
@@ -43,41 +45,53 @@ def test_junction_rules_catch_what_the_spacer_alone_does_not(ruleset):
     creates a tandem repeat that straddles the boundary.
     """
     spacer = "TTACAGGTTCCCGCGAGCCTGCC"
-    alone = RuleSet(ruleset.spacer_length, [], ruleset.enzymes,
-                    (ruleset.gc_lo, ruleset.gc_hi), ruleset.max_homo,
-                    ruleset.max_rep, ruleset.max_pal, ruleset.forbid_motifs)
-    assert alone.check(spacer) == []
-    assert ruleset.check(spacer) == ["J_repeat:N23_DR2"]
+    alone = RuleSet(ruleset.spacer_lengths, [], ruleset.enzymes,
+                    (ruleset.gc_low, ruleset.gc_high),
+                    ruleset.max_homopolymer_run,
+                    ruleset.max_tandem_repeat_length,
+                    ruleset.max_palindrome_length, ruleset.forbidden_motifs)
+    assert alone.violations(spacer) == []
+    assert ruleset.violations(spacer) == ["J_repeat:spacer_DR2"]
 
 
 def test_a_junction_subset_only_reports_its_own_junctions(ruleset):
     spacer = "TTACAGGTTCCCGCGAGCCTGCC"
-    others = [j for j in ruleset.junctions if j[0] != "N23_DR2"]
-    assert ruleset.check(spacer, junctions=others) == []
+    others = [j for j in ruleset.junctions if j[0] != "spacer_DR2"]
+    assert ruleset.violations(spacer, junctions=others) == []
 
 
 def test_generated_spacers_are_all_clean(ruleset):
-    for s in clean_spacers(ruleset, 50):
-        assert ruleset.check(s) == []
-        assert len(s) == ruleset.spacer_length
+    for spacer in clean_spacers(ruleset, 50):
+        assert ruleset.violations(spacer) == []
+
+
+def test_mixed_lengths_are_each_judged_at_their_own_length():
+    """A config may allow several lengths; GC is a fraction of the actual one."""
+    ruleset = cfg.load(MINIMAL_CONFIG).ruleset()
+    assert ruleset.spacer_lengths == frozenset({19, 20, 21, 22, 23})
+    for length in (19, 21, 23):
+        spacer = clean_spacers(ruleset, 1, seed=3, length=length)[0]
+        assert len(spacer) == length
+        assert ruleset.violations(spacer) == []
+    assert ruleset.violations("ACGTACGTACGTACGT") == ["alphabet"]   # 16 nt
 
 
 def test_wrong_alphabet_and_length_are_rejected(ruleset):
-    assert ruleset.check("ACGTN" * 4 + "ACG") == ["alphabet"]
-    assert ruleset.check("ACGT") == ["alphabet"]
+    assert ruleset.violations("ACGTN" * 4 + "ACG") == ["alphabet"]
+    assert ruleset.violations("ACGT") == ["alphabet"]
 
 
-def test_rc_handles_degenerate_bases():
-    assert rc("GAACNNNNNNTCC") == "GGANNNNNNGTTC"
-    assert rc(rc("RTGCGCAY")) == "RTGCGCAY"
-    assert rc("RGGWCCY") == "RGGWCCY"            # palindromic under IUPAC
+def test_reverse_complement_handles_degenerate_bases():
+    assert reverse_complement("GAACNNNNNNTCC") == "GGANNNNNNGTTC"
+    assert reverse_complement(reverse_complement("RTGCGCAY")) == "RTGCGCAY"
+    assert reverse_complement("RGGWCCY") == "RGGWCCY"   # palindromic under IUPAC
 
 
 def test_motif_helpers():
     assert max_homopolymer("AACCCCT") == 4
-    assert max_tandem("ATATATATG") == 8
+    assert max_tandem_repeat("ATATATATG") == 8
     assert max_palindrome("GGAATTCC") == 8
-    assert max_palindrome("AAAA") == 0           # not self-complementary
+    assert max_palindrome("AAAA") == 0                  # not self-complementary
 
 
 def test_enzyme_table_is_complete(ruleset):
@@ -87,7 +101,11 @@ def test_enzyme_table_is_complete(ruleset):
 
 
 def test_restriction_sites_are_found_on_both_strands(ruleset):
-    forward = "CAGGTCTCCCATCTAAGGGATTC"           # BsaI, GGTCTC
-    reverse = "CAGAGACCCCATCTAAGGGATTC"           # its reverse complement
-    assert "RE" in ruleset.check(forward)
-    assert "RE" in ruleset.check(reverse)
+    assert "RE" in ruleset.violations("CAGGTCTCCCATCTAAGGGATTC")   # BsaI
+    assert "RE" in ruleset.violations("CAGAGACCCCATCTAAGGGATTC")   # its rc
+
+
+def test_no_junctions_means_only_the_spacer_is_checked():
+    ruleset = cfg.load(MINIMAL_CONFIG).ruleset()
+    assert ruleset.junctions == []
+    assert ruleset.violations("TTACAGGTTCCCGCGAGCCTGCC") == []

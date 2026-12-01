@@ -1,15 +1,18 @@
 # Examples
 
-## `demo_spacers.csv`
+Both files are made up. No real library or design sequence is distributed in
+this repository.
 
-Eight made-up spacers for trying `ntc screen` without any reference data:
+## `demo_spacers.csv` — one rule per row
+
+Eight spacers for trying `ntc screen` without any reference data:
 
 ```bash
-ntc screen -c configs/encas12a_mcap_mm39.yaml examples/demo_spacers.csv -o report.csv
+ntc screen -c configs/encas12a_two_spacer_array.yaml examples/demo_spacers.csv -o report.csv
 ```
 
-They are constructed to trip one rule each, so the report shows what each
-failure looks like:
+Each is constructed to trip one rule, so the report shows what each failure
+looks like:
 
 | id | what it demonstrates |
 |---|---|
@@ -26,9 +29,17 @@ The `demo05` / `demo06` pair is the one worth looking at. It is the same
 sequence twice, and the verdict differs only because a spacer abuts different
 repeats depending on which position of the array it is cloned into.
 
-## No real sequences are distributed here
+## `demo_mixed_lengths.fa` — FASTA, several lengths at once
 
-The control sets this tool was built for are unpublished, and the libraries they
-were designed against are not ours to redistribute. Tests therefore generate
-their own material; see `tests/test_against_reference_run.py` for how to re-run
-the full comparison against a real design run you hold locally.
+```bash
+ntc screen -c configs/minimal.yaml examples/demo_mixed_lengths.fa -o report.csv
+```
+
+`minimal.yaml` allows 19–23 nt and declares no scaffold junctions, so this runs
+without RNAfold. Each spacer is judged at its own length — GC is a fraction of
+the actual length, not of a nominal one — and the 16-mer falls outside the
+configured range and is rejected as `alphabet`.
+
+Screening the same file against `encas12a_two_spacer_array.yaml`, which allows
+only 23 nt, rejects everything shorter. That is the intended behaviour: the
+allowed lengths are a property of the construct, not of the input file.

@@ -1,50 +1,89 @@
-"""Unit tests for the off-target layer.
+"""Scan layout, PAM handling and seed-scan scoring.
 
-The 3'-PAM path has no counterpart in the original pipeline, which was Cas12a
-only, so it has no published output to check against. These tests are the only
-guard on it.
+The 3'-PAM path and the mixed-length path have no counterpart in the run this
+package came from, so these tests are the only guard on them.
 """
-from ntc.offtarget import (Architecture, is_compatible, pam_matcher,
-                           score_seed_scan)
+import pytest
+from conftest import CAS9_CONFIG, MINIMAL_CONFIG
 
-CAS12A = Architecture(spacer_length=23, pam_length=4, pam_side="5prime",
-                      seed_length=10)
-CAS9 = Architecture(spacer_length=20, pam_length=3, pam_side="3prime",
-                    seed_length=12)
+from ntcdesign import config as cfg
+from ntcdesign.offtarget import (NucleaseLayout, ScanLayout, group_by_length,
+                                 score_seed_scan)
 
-SPACER12A = "ACGTACGTACTTTTGGGGCCCAA"[:23]
-SPACER9 = "ACGTACGTACGTACGTACGT"
+CAS12A = ScanLayout("TTTV", spacer_length=23, pam_side="5prime", seed_length=10)
+CAS9 = ScanLayout("NGG", spacer_length=20, pam_side="3prime", seed_length=12)
+
+SPACER_23 = "ACGTACGTACTTTTGGGGCCCAA"
+SPACER_20 = "ACGTACGTACGTACGTACGT"
 
 
 def test_cas12a_layout():
-    assert CAS12A.pattern("TTTV") == "TTTV" + "N" * 23
-    assert CAS12A.full_query(SPACER12A) == "NNNN" + SPACER12A
-    assert CAS12A.seed_of(SPACER12A) == SPACER12A[:10]
-    assert CAS12A.seed_query(SPACER12A[:10]) == "NNNN" + SPACER12A[:10] + "N" * 13
-    pam, proto = CAS12A.split_hit("TTTA" + SPACER12A)
-    assert (pam, proto) == ("TTTA", SPACER12A)
-    assert CAS12A.split_seed(proto) == (SPACER12A[:10], SPACER12A[10:])
+    assert CAS12A.pattern == "TTTV" + "N" * 23
+    assert CAS12A.full_query(SPACER_23) == "NNNN" + SPACER_23
+    assert CAS12A.seed_of(SPACER_23) == SPACER_23[:10]
+    assert CAS12A.seed_query(SPACER_23[:10]) == "NNNN" + SPACER_23[:10] + "N" * 13
+    assert CAS12A.split_hit("TTTA" + SPACER_23) == ("TTTA", SPACER_23)
+    assert CAS12A.split_seed(SPACER_23) == (SPACER_23[:10], SPACER_23[10:])
     assert CAS12A.centre_offset() == 13
 
 
 def test_cas9_layout():
     """PAM and seed both move to the 3' end; nothing else changes."""
-    assert CAS9.pattern("NGG") == "N" * 20 + "NGG"
-    assert CAS9.full_query(SPACER9) == SPACER9 + "NNN"
-    assert CAS9.seed_of(SPACER9) == SPACER9[-12:]
-    assert CAS9.seed_query(SPACER9[-12:]) == "N" * 8 + SPACER9[-12:] + "NNN"
-    pam, proto = CAS9.split_hit(SPACER9 + "AGG")
-    assert (pam, proto) == ("AGG", SPACER9)
-    assert CAS9.split_seed(proto) == (SPACER9[-12:], SPACER9[:-12])
+    assert CAS9.pattern == "N" * 20 + "NGG"
+    assert CAS9.full_query(SPACER_20) == SPACER_20 + "NNN"
+    assert CAS9.seed_of(SPACER_20) == SPACER_20[-12:]
+    assert CAS9.seed_query(SPACER_20[-12:]) == "N" * 8 + SPACER_20[-12:] + "NNN"
+    assert CAS9.split_hit(SPACER_20 + "AGG") == ("AGG", SPACER_20)
+    assert CAS9.split_seed(SPACER_20) == (SPACER_20[-12:], SPACER_20[:-12])
+    assert CAS9.centre_offset() == 11
 
 
-def test_pam_compatibility():
-    m = pam_matcher(["TTYN", "VTTV", "TRTV"])
-    assert is_compatible("TTCA", m)          # TTYN
-    assert is_compatible("ATTC", m)          # VTTV
-    assert is_compatible("TATC", m)          # TRTV
-    assert not is_compatible("AAAA", m)
-    assert not is_compatible("GGGG", m)
+@pytest.mark.parametrize("pam,length", [("TTTV", 23), ("TTN", 20), ("NGG", 20)])
+def test_pattern_length_always_matches_pam_plus_spacer(pam, length):
+    """PAM patterns of different lengths must each get their own layout.
+
+    Assuming a single PAM length is how this used to be wrong.
+    """
+    layout = ScanLayout(pam, length)
+    assert len(layout.pattern) == len(pam) + length
+    assert len(layout.full_query("A" * length)) == len(pam) + length
+
+
+def test_pams_of_different_lengths_get_separate_scans():
+    nuclease = NucleaseLayout(["TTYN", "TTN"], seed_length=10)
+    scans = nuclease.scans([20, 23])
+    assert len(scans) == 4
+    assert {(s.pam, s.spacer_length) for s in scans} == \
+        {("TTYN", 20), ("TTYN", 23), ("TTN", 20), ("TTN", 23)}
+    for scan in scans:
+        assert len(scan.pattern) == len(scan.pam) + scan.spacer_length
+
+
+def test_seed_longer_than_the_spacer_is_clamped():
+    assert ScanLayout("NGG", spacer_length=8, seed_length=12).seed_length == 8
+
+
+def test_pam_bindability():
+    nuclease = NucleaseLayout(["TTYN", "VTTV", "TRTV"], seed_length=10)
+    assert nuclease.is_bindable("TTCA")          # TTYN
+    assert nuclease.is_bindable("ATTC")          # VTTV
+    assert nuclease.is_bindable("TATC")          # TRTV
+    assert not nuclease.is_bindable("AAAA")
+    assert not nuclease.is_bindable("GGGG")
+
+
+def test_cas9_config_reads_back_as_a_3_prime_layout():
+    nuclease = cfg.load(CAS9_CONFIG).nuclease()
+    assert nuclease.pam_side == "3prime"
+    assert nuclease.is_bindable("AGG") and not nuclease.is_bindable("AAA")
+    scan = nuclease.scan("NGG", 20)
+    assert scan.pattern.endswith("NGG")
+    assert scan.seed_of(SPACER_20) == SPACER_20[-12:]
+
+
+def test_group_by_length():
+    assert group_by_length({"a": "AAA", "b": "CCCC", "c": "GGG"}) == \
+        {3: {"a": "AAA", "c": "GGG"}, 4: {"b": "CCCC"}}
 
 
 def write_hits(path, rows):
@@ -55,40 +94,56 @@ def test_seed_scan_recomputes_full_length_mismatches(tmp_path):
     """The scan constrains the seed only, so the distal mismatches it ignored
     have to be counted back in when scoring."""
     spacer = "ACGTACGTACGGGGCCCCAAATT"
-    cands = {"c1": spacer}
-    query = CAS12A.seed_query(CAS12A.seed_of(spacer))
+    layout = ScanLayout("TTYN", 23, seed_length=10)
+    query = layout.seed_query(layout.seed_of(spacer))
 
     perfect = "TTCA" + spacer
-    distal3 = "TTCA" + spacer[:10] + "TTT" + spacer[13:]     # 3 distal mismatches
+    distal3 = "TTCA" + spacer[:10] + "TTT" + spacer[13:]
     f = tmp_path / "out.tsv"
-    write_hits(f, [
-        (query, "chr1:1001-2000", 10, perfect, "+", 0),
-        (query, "chr1:1001-2000", 50, distal3, "+", 0),
-    ])
+    write_hits(f, [(query, "chr1:1001-2000", 10, perfect, "+", 0),
+                   (query, "chr1:1001-2000", 50, distal3, "+", 0)])
 
-    got = score_seed_scan([f], CAS12A, cands, windowed=True, max_total_mm=6)["c1"]
-    assert got["min_total_mm"] == 0          # the perfect hit
-    assert got["n_le_max"] == 2              # both are within 6
-    assert got["n_seed_exact"] == 2          # neither had a seed mismatch
-    assert got["min_hit_locus"] == "chr1:1010"   # window offset applied
+    got = score_seed_scan([(f, layout)], {"c1": spacer},
+                          windowed=True, max_total_mismatch=6)["c1"]
+    assert got["min_total_mismatch"] == 0
+    assert got["n_hits_within_mismatch"] == 2
+    assert got["n_seed_exact"] == 2
+    assert got["nearest_locus"] == "chr1:1010"       # window offset applied
 
 
-def test_seed_scan_window_offset_is_skipped_for_whole_contigs(tmp_path):
+def test_seed_scan_on_whole_contigs_skips_the_window_offset(tmp_path):
     spacer = "ACGTACGTACGGGGCCCCAAATT"
-    query = CAS12A.seed_query(CAS12A.seed_of(spacer))
+    layout = ScanLayout("TTYN", 23, seed_length=10)
     f = tmp_path / "out.tsv"
-    write_hits(f, [(query, "chr1", 500, "TTCA" + spacer, "+", 0)])
-    got = score_seed_scan([f], CAS12A, {"c1": spacer}, windowed=False)["c1"]
-    assert got["min_hit_locus"] == "chr1:500"
+    write_hits(f, [(layout.seed_query(layout.seed_of(spacer)),
+                    "chr1", 500, "TTCA" + spacer, "+", 0)])
+    got = score_seed_scan([(f, layout)], {"c1": spacer}, windowed=False)["c1"]
+    assert got["nearest_locus"] == "chr1:500"
 
 
 def test_candidates_sharing_a_seed_both_get_the_hit(tmp_path):
     a = "ACGTACGTACGGGGCCCCAAATT"
-    b = "ACGTACGTACTTTTGGGGCCCAA"          # same first 10 nt, different distal
-    assert CAS12A.seed_of(a) == CAS12A.seed_of(b)
-    query = CAS12A.seed_query(CAS12A.seed_of(a))
+    b = "ACGTACGTACTTTTGGGGCCCAA"          # same first 10 nt
+    layout = ScanLayout("TTYN", 23, seed_length=10)
+    assert layout.seed_of(a) == layout.seed_of(b)
     f = tmp_path / "out.tsv"
-    write_hits(f, [(query, "chr1:1-1000", 0, "TTCA" + a, "+", 0)])
-    got = score_seed_scan([f], CAS12A, {"a": a, "b": b}, windowed=True)
-    assert got["a"]["min_total_mm"] == 0
-    assert got["b"]["min_total_mm"] == sum(x != y for x, y in zip(a[10:], b[10:]))
+    write_hits(f, [(layout.seed_query(layout.seed_of(a)),
+                    "chr1:1-1000", 0, "TTCA" + a, "+", 0)])
+    got = score_seed_scan([(f, layout)], {"a": a, "b": b}, windowed=True)
+    assert got["a"]["min_total_mismatch"] == 0
+    assert got["b"]["min_total_mismatch"] == \
+        sum(x != y for x, y in zip(a[10:], b[10:]))
+
+
+def test_a_scan_only_scores_candidates_of_its_own_length(tmp_path):
+    """A 23-nt scan output must not be applied to a 20-nt candidate."""
+    long_spacer, short_spacer = "ACGTACGTACGGGGCCCCAAATT", "ACGTACGTACGGGGCCCCAA"
+    layout = ScanLayout("TTYN", 23, seed_length=10)
+    f = tmp_path / "out.tsv"
+    write_hits(f, [(layout.seed_query(layout.seed_of(long_spacer)),
+                    "chr1:1-1000", 0, "TTCA" + long_spacer, "+", 0)])
+    got = score_seed_scan([(f, layout)],
+                          {"long": long_spacer, "short": short_spacer},
+                          windowed=True)
+    assert got["long"]["min_total_mismatch"] == 0
+    assert got["short"]["min_total_mismatch"] == 99      # untouched
