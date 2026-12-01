@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.venv/
+
+# Scan outputs and reference data are regenerated, never committed.
+# The small fixtures under examples/ are deliberately exempt.
+*_out_*.tsv
+*_in_*.txt
+*.fa
+*.fai
+*.bed
+*.bb
+*.sam
+*.bam
+*.chain.gz
+search_regions.txt
+!examples/**
