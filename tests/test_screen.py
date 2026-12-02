@@ -183,3 +183,16 @@ def test_cli_accepts_a_half_filled_position_column(tmp_path):
     main(["-c", str(CONFIG), "screen", str(src), "-o", str(out)])
     rows = list(csv.DictReader(open(out)))
     assert [r["id"] for r in rows] == ["a", "b"]
+
+
+def test_a_spreadsheet_byte_order_mark_does_not_hide_the_first_column(tmp_path):
+    """Excel writes a BOM, which glues itself to the first column name."""
+    path = tmp_path / "excel.csv"
+    path.write_bytes(("﻿" + f"spacer,note\n{CLEAN},x\n").encode("utf-8"))
+    assert [e["spacer"] for e in read_spacers(path)] == [CLEAN]
+
+
+def test_crlf_line_endings_are_accepted(tmp_path):
+    path = tmp_path / "win.csv"
+    path.write_bytes(f"id,spacer\r\na,{CLEAN}\r\nb,{BAD_RE}\r\n".encode())
+    assert [e["spacer"] for e in read_spacers(path)] == [CLEAN, BAD_RE]

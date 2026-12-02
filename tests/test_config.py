@@ -129,3 +129,23 @@ def test_the_shipped_configs_all_load():
         config.nuclease()
         config.gc_quota()
         assert config.spacer_lengths
+
+
+def test_a_repeated_id_with_two_sequences_is_refused(tmp_path):
+    """Keyed by id, the second row would silently replace the first."""
+    from ntcdesign.cli import read_spacer_map
+    path = tmp_path / "dup.csv"
+    path.write_text("candidate_id,spacer\n"
+                    "c1,CAGCGATCCCATCTAAGGGATTC\n"
+                    "c1,CAGGTCTCCCATCTAAGGGATTC\n")
+    with pytest.raises(SystemExit, match="appears twice"):
+        read_spacer_map(path)
+
+
+def test_an_exactly_repeated_row_is_tolerated(tmp_path):
+    from ntcdesign.cli import read_spacer_map
+    path = tmp_path / "same.csv"
+    path.write_text("candidate_id,spacer\n"
+                    "c1,CAGCGATCCCATCTAAGGGATTC\n"
+                    "c1,CAGCGATCCCATCTAAGGGATTC\n")
+    assert read_spacer_map(path) == {"c1": "CAGCGATCCCATCTAAGGGATTC"}

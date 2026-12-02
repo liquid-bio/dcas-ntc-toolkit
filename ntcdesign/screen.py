@@ -38,8 +38,12 @@ def read_fasta(text):
 
 
 def read_spacers(path, id_column=None, sequence_column=None):
-    """Read spacers from FASTA, CSV, TSV, or a bare one-per-line list."""
-    with open(path) as fh:
+    """Read spacers from FASTA, CSV, TSV, or a bare one-per-line list.
+
+    Decoded as utf-8-sig: a spreadsheet export carries a byte-order mark, which
+    would otherwise glue itself to the first column name and hide it.
+    """
+    with open(path, encoding="utf-8-sig") as fh:
         text = fh.read()
     lines = [l for l in text.splitlines() if l.strip()]
     if not lines:

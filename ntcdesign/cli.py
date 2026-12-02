@@ -36,7 +36,7 @@ def write_csv(path, rows, columns=None):
 
 def read_csv(path):
     """Read a CSV, normalising whatever the sequence column is called."""
-    with open(path) as fh:
+    with open(path, encoding="utf-8-sig") as fh:
         rows = list(csv.DictReader(fh))
     if rows and "spacer" not in rows[0]:
         found = next((c for c in rows[0]
@@ -47,11 +47,26 @@ def read_csv(path):
     return rows
 
 
+def _mapping(pairs, path):
+    """Build id -> spacer, refusing to let a repeated id swallow a candidate."""
+    mapping = {}
+    for name, spacer in pairs:
+        if name in mapping and mapping[name] != spacer:
+            raise SystemExit(
+                f"{path}: id {name!r} appears twice with different spacers. "
+                f"Identifiers have to be unique, or candidates disappear "
+                f"silently when they are keyed by id.")
+        mapping[name] = spacer
+    if len(mapping) != len(pairs):
+        print(f"   note: {len(pairs) - len(mapping)} duplicate rows in {path}")
+    return mapping
+
+
 def read_spacer_map(path):
     """candidate_id -> spacer, from a CSV or a two-column TSV."""
     if str(path).endswith((".tsv", ".txt")):
-        mapping = {}
-        with open(path) as fh:
+        pairs = []
+        with open(path, encoding="utf-8-sig") as fh:
             for number, line in enumerate(fh, 1):
                 if not line.strip():
                     continue
@@ -59,12 +74,12 @@ def read_spacer_map(path):
                 if len(fields) < 2:
                     raise SystemExit(
                         f"{path}:{number}: expected 'id<TAB>spacer', got {line!r}")
-                mapping[fields[0]] = fields[1]
-        return mapping
+                pairs.append((fields[0], fields[1]))
+        return _mapping(pairs, path)
     rows = read_csv(path)
     key = next((c for c in rows[0] if c.lower() in screen.ID_COLUMNS),
                list(rows[0])[0])
-    return {r[key]: r["spacer"] for r in rows}
+    return _mapping([(r[key], r["spacer"]) for r in rows], path)
 
 
 def load_library(config):
