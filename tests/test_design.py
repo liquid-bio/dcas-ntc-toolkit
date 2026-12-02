@@ -318,3 +318,37 @@ def test_an_exact_quota_is_untouched():
         counts[r["gc_percent"]] = counts.get(r["gc_percent"], 0) + 1
     assert counts == {45.0: 2, 55.0: 4}
     assert not any("scaling" in m for m in messages)
+
+
+def test_library_nearest_is_exact_below_the_threshold():
+    """Checked against brute force on randomised input.
+
+    The index only has to be right where the number changes a verdict. Above
+    the threshold it reports a bound, because resolving an exact distance that
+    decides nothing cost more than the rest of the screen put together.
+    """
+    import random
+    rng = random.Random(7)
+    library = ["".join(rng.choice("ACGT") for _ in range(23)) for _ in range(400)]
+    index = LibraryDistance(library, min_distance=6)
+
+    for _ in range(1500):
+        if rng.random() < 0.5:                     # a near neighbour
+            spacer = list(rng.choice(library))
+            for i in rng.sample(range(23), rng.randint(0, 8)):
+                spacer[i] = rng.choice("ACGT")
+            spacer = "".join(spacer)
+        else:
+            spacer = "".join(rng.choice("ACGT") for _ in range(23))
+
+        truth = min(hamming(spacer, o) for o in library)
+        got = index.nearest(spacer)
+        if truth < 6:
+            assert got == truth, (spacer, got, truth)
+        else:
+            assert got == ">=6", (spacer, got, truth)
+
+
+def test_library_nearest_on_an_unseen_length_is_blank():
+    index = LibraryDistance(["ACGTACGTACGTACGTACGTACG"], min_distance=6)
+    assert index.nearest("ACGTACGTACGTACGTACGT") == ""

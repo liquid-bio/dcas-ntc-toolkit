@@ -78,9 +78,29 @@ class LibraryDistance:
         return False
 
     def nearest(self, spacer):
-        """Smallest Hamming distance to a library guide of the same length."""
-        same = self.by_length.get(len(spacer))
-        return min((hamming(spacer, o) for o in same), default="") if same else ""
+        """Distance to the closest library guide of the same length.
+
+        Resolved through the block index, which is exact for every pair below
+        min_distance -- the only range in which the number changes a verdict.
+        A spacer with nothing that close reports as ">=min_distance" instead of
+        paying a full library scan to put an exact figure on a distance that
+        decides nothing: against a 5,000-guide library that scan cost more than
+        everything else in the screen put together.
+        """
+        length = len(spacer)
+        if length not in self.bounds:
+            return ""
+        best, seen = None, set()
+        for block, (lo, hi) in enumerate(self.bounds[length]):
+            for other in self.index.get((length, block, spacer[lo:hi]), ()):
+                if other in seen:
+                    continue
+                seen.add(other)
+                distance = hamming(spacer, other)
+                if best is None or distance < best:
+                    best = distance
+        return best if best is not None and best < self.min_distance \
+            else f">={self.min_distance}"
 
 
 def random_spacer(rng, length, gc):

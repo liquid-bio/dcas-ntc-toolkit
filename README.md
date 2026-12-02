@@ -152,6 +152,12 @@ Nothing under `reference:` ships with the package:
 so sequencing error cannot cause a control to be miscalled as a targeting
 guide. Leave it unset and the rule is skipped with a warning.
 
+The reported `library_distance` is an exact count when it falls below that
+threshold, and `>=N` otherwise. Only the first range changes a verdict, and
+resolving an exact figure for the rest meant scanning the whole library for
+every spacer — against five thousand guides that cost more than the rest of
+the screen together.
+
 ## Thresholds are not transferable
 
 The number most worth re-deriving for your own data is

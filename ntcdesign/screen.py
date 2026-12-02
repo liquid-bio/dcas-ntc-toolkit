@@ -130,8 +130,10 @@ def screen(entries, ruleset, library=None, ddg_min=None, report_mutual=True,
             if junctions else (0.0, "")
         if ddg_min is not None and worst <= ddg_min:
             bad.append(f"ddG={worst:.1f}")
+        # An int means the index found something closer than the threshold;
+        # ">=N" means nothing was, which is the passing case.
         nearest = library.nearest(spacer) if library else ""
-        if library and nearest != "" and nearest < library.min_distance:
+        if isinstance(nearest, int) and nearest < library.min_distance:
             bad.append(f"library_distance={nearest}")
         rows.append(dict(
             id=entry["id"], spacer=spacer, length=len(spacer),
