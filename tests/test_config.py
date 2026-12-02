@@ -1,0 +1,131 @@
+"""A mistyped config should say what is wrong, not fail somewhere else.
+
+The worst case here is not a crash. `spacer_lengths: "23"` used to list out to
+['2', '3'], after which every spacer was rejected for having a bad alphabet --
+a message pointing nowhere near the real cause.
+"""
+import copy
+
+import pytest
+import yaml
+from conftest import CONFIG
+
+from ntcdesign import config as cfg
+
+
+@pytest.fixture(scope="module")
+def base():
+    with open(CONFIG) as fh:
+        return yaml.safe_load(fh)
+
+
+def build(tmp_path, base, mutate):
+    data = copy.deepcopy(base)
+    mutate(data)
+    path = tmp_path / "c.yaml"
+    with open(path, "w") as fh:
+        yaml.safe_dump(data, fh)
+    return cfg.load(path)
+
+
+MISSING = [
+    ("rules.gc", lambda d: d["rules"].pop("gc"), "ruleset"),
+    ("rules.max_homopolymer_run",
+     lambda d: d["rules"].pop("max_homopolymer_run"), "ruleset"),
+    ("rules.max_tandem_repeat",
+     lambda d: d["rules"].pop("max_tandem_repeat"), "ruleset"),
+    ("architecture.spacer_lengths",
+     lambda d: d["architecture"].pop("spacer_lengths"), "ruleset"),
+    ("nuclease.seed_length", lambda d: d["nuclease"].pop("seed_length"), "nuclease"),
+    ("nuclease.pam.bindable",
+     lambda d: d["nuclease"]["pam"].pop("bindable"), "nuclease"),
+]
+
+
+@pytest.mark.parametrize("key,mutate,builder", MISSING)
+def test_a_missing_key_is_named(tmp_path, base, key, mutate, builder):
+    config = build(tmp_path, base, mutate)
+    with pytest.raises(SystemExit, match=key.replace(".", r"\.")):
+        getattr(config, builder)()
+
+
+def test_a_quoted_spacer_length_is_caught(tmp_path, base):
+    """YAML "23" lists out to ['2', '3'] and silently rejects everything."""
+    config = build(tmp_path, base,
+                   lambda d: d["architecture"].update(spacer_lengths="23"))
+    with pytest.raises(SystemExit, match="Quote marks"):
+        config.spacer_lengths
+
+
+@pytest.mark.parametrize("value,pattern", [
+    ([23.0], "whole numbers"),
+    ([], "is empty"),
+    ([0], "not positive"),
+    ([True], "whole numbers"),
+])
+def test_bad_spacer_lengths(tmp_path, base, value, pattern):
+    config = build(tmp_path, base,
+                   lambda d: d["architecture"].update(spacer_lengths=value))
+    with pytest.raises(SystemExit, match=pattern):
+        config.spacer_lengths
+
+
+def test_a_plain_integer_spacer_length_is_fine(tmp_path, base):
+    config = build(tmp_path, base,
+                   lambda d: d["architecture"].update(spacer_lengths=23))
+    assert config.spacer_lengths == [23]
+
+
+@pytest.mark.parametrize("value,pattern", [
+    (52, "two numbers"),
+    ([65, 52], "inverted"),
+    (["a", "b"], "two numbers"),
+])
+def test_bad_gc_range(tmp_path, base, value, pattern):
+    config = build(tmp_path, base, lambda d: d["rules"].update(gc=value))
+    with pytest.raises(SystemExit, match=pattern):
+        config.ruleset()
+
+
+def test_a_misspelled_pam_side_is_caught(tmp_path, base):
+    config = build(tmp_path, base,
+                   lambda d: d["nuclease"]["pam"].update(side="5-prime"))
+    with pytest.raises(SystemExit, match="5prime or 3prime"):
+        config.nuclease()
+
+
+def test_a_single_pam_string_is_accepted(tmp_path, base):
+    config = build(tmp_path, base,
+                   lambda d: d["nuclease"]["pam"].update(bindable="TTTV"))
+    assert config.nuclease().bindable_pams == ["TTTV"]
+
+
+def test_a_quota_entry_without_n_is_caught(tmp_path, base):
+    config = build(tmp_path, base,
+                   lambda d: d["select"].update(gc_quota=[{"gc": 52.2}]))
+    with pytest.raises(SystemExit, match="needs a gc and an n"):
+        config.gc_quota()
+
+
+def test_a_missing_enzyme_table_is_named(tmp_path, base):
+    config = build(tmp_path, base,
+                   lambda d: d["rules"].update(enzymes="/nope/enzymes.csv"))
+    with pytest.raises(SystemExit, match="does not exist"):
+        config.ruleset()
+
+
+def test_a_junction_naming_an_unknown_repeat_is_caught(tmp_path, base):
+    config = build(tmp_path, base, lambda d: d["architecture"]["junctions"]
+                   .append({"label": "x", "left": "DR9"}))
+    with pytest.raises(SystemExit, match="DR9"):
+        config.junctions
+
+
+def test_the_shipped_configs_all_load():
+    from conftest import CONFIGS
+    for path in sorted(CONFIGS.glob("*.yaml")):
+        config = cfg.load(path)
+        config.ruleset()
+        config.nuclease()
+        config.gc_quota()
+        assert config.spacer_lengths

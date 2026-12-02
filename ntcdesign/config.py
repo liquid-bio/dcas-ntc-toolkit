@@ -50,11 +50,45 @@ class Config:
         candidate = Path(value)
         return candidate if candidate.is_absolute() else (self.directory / candidate)
 
+    def number_pair(self, key):
+        value = self.require(key)
+        try:
+            low, high = (float(v) for v in value)
+        except (TypeError, ValueError):
+            raise SystemExit(f"`{key}` must be two numbers, got {value!r}")
+        if low > high:
+            raise SystemExit(f"`{key}` is inverted: {low} > {high}")
+        return low, high
+
     # ---- derived objects ---------------------------------------------------
     @property
     def spacer_lengths(self):
-        lengths = self["architecture.spacer_lengths"]
-        return [lengths] if isinstance(lengths, int) else list(lengths)
+        """Always a list of ints.
+
+        A bare string here is the trap: YAML `spacer_lengths: "23"` would list
+        out to ['2', '3'], and every spacer would then be rejected as having
+        the wrong length -- reported as a bad alphabet, which points nowhere
+        near the real cause.
+        """
+        lengths = self.require("architecture.spacer_lengths")
+        if isinstance(lengths, int):
+            lengths = [lengths]
+        if isinstance(lengths, str) or not hasattr(lengths, "__iter__"):
+            raise SystemExit(
+                f"`architecture.spacer_lengths` must be a number or a list of "
+                f"numbers, got {lengths!r}. Quote marks make it a string.")
+        out = []
+        for n in lengths:
+            if isinstance(n, bool) or not isinstance(n, int):
+                raise SystemExit(
+                    f"`architecture.spacer_lengths` entries must be whole "
+                    f"numbers, got {n!r}")
+            if n < 1:
+                raise SystemExit(f"spacer length {n} is not positive")
+            out.append(n)
+        if not out:
+            raise SystemExit("`architecture.spacer_lengths` is empty")
+        return out
 
     @property
     def direct_repeats(self):
@@ -80,21 +114,31 @@ class Config:
 
     def ruleset(self, junctions=None):
         enzymes = self.path("rules.enzymes", PACKAGE_DATA / "enzymes_default.csv")
+        if not Path(enzymes).exists():
+            raise SystemExit(f"`rules.enzymes` points at {enzymes}, which does "
+                             f"not exist")
         return RuleSet(
             spacer_lengths=self.spacer_lengths,
             junctions=self.junctions if junctions is None else junctions,
             enzyme_patterns=compile_enzyme_sites(load_enzyme_sites(enzymes)),
-            gc_range=tuple(self["rules.gc"]),
-            max_homopolymer_run=self["rules.max_homopolymer_run"],
-            max_tandem_repeat_length=self["rules.max_tandem_repeat"],
-            max_palindrome_length=self["rules.max_palindrome"],
+            gc_range=self.number_pair("rules.gc"),
+            max_homopolymer_run=self.require("rules.max_homopolymer_run"),
+            max_tandem_repeat_length=self.require("rules.max_tandem_repeat"),
+            max_palindrome_length=self.require("rules.max_palindrome"),
             forbidden_motifs=self.get("rules.forbidden_motifs") or [])
 
     def nuclease(self):
+        side = self.get("nuclease.pam.side", "5prime")
+        if side not in ("5prime", "3prime"):
+            raise SystemExit(f"`nuclease.pam.side` must be 5prime or 3prime, "
+                             f"got {side!r}")
+        pams = self.require("nuclease.pam.bindable",
+                            "the PAM patterns this nuclease can bind")
+        if isinstance(pams, str):
+            pams = [pams]
         return NucleaseLayout(
-            bindable_pams=self["nuclease.pam.bindable"],
-            pam_side=self.get("nuclease.pam.side", "5prime"),
-            seed_length=self["nuclease.seed_length"],
+            bindable_pams=pams, pam_side=side,
+            seed_length=self.require("nuclease.seed_length"),
             also_scan=self.get("nuclease.pam.also_scan") or [])
 
     def gene_features(self):
@@ -111,8 +155,17 @@ class Config:
         best-ranked candidates regardless of composition.
         """
         quota = self.get("select.gc_quota") or []
-        entries = quota.items() if isinstance(quota, dict) \
-            else ((e["gc"], e["n"]) for e in quota)
+        if isinstance(quota, dict):
+            entries = list(quota.items())
+        else:
+            entries = []
+            for entry in quota:
+                if not isinstance(entry, dict) or "gc" not in entry \
+                        or "n" not in entry:
+                    raise SystemExit(
+                        f"each `select.gc_quota` entry needs a gc and an n, "
+                        f"got {entry!r}")
+                entries.append((entry["gc"], entry["n"]))
         return {gc_key(gc): n for gc, n in entries}
 
 
