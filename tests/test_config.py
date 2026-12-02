@@ -171,3 +171,35 @@ def test_a_header_only_spacer_list_says_why(tmp_path):
     path.write_text("id,spacer\n")
     with pytest.raises(SystemExit, match="header but no rows"):
         read_spacers(path)
+
+
+def test_a_bundled_config_loads_by_bare_name():
+    """A pip install has no checkout, so the configs travel with the package."""
+    assert "minimal" in cfg.bundled()
+    assert cfg.load("minimal").spacer_lengths
+
+
+def test_an_unknown_config_lists_the_bundled_ones():
+    with pytest.raises(SystemExit, match="encas12a_two_spacer_array"):
+        cfg.load("/no/such/config.yaml")
+
+
+@pytest.mark.parametrize("argv", [
+    ["screen", "-c", "minimal"],        # flag after the subcommand
+    ["-c", "minimal", "screen"],        # flag before it
+])
+def test_the_config_flag_works_on_either_side_of_the_subcommand(tmp_path, argv):
+    """The README wrote it one way and the parser only accepted the other."""
+    from ntcdesign.cli import main
+    source = tmp_path / "s.csv"
+    source.write_text("id,spacer\na,CAGCGATCCCATCTAAGGGATTC\n")
+    out = tmp_path / "r.csv"
+    main(argv + [str(source), "-o", str(out)])
+    assert out.exists()
+
+
+def test_omitting_the_config_is_an_error_except_for_config_itself():
+    from ntcdesign.cli import main
+    with pytest.raises(SystemExit):
+        main(["screen", "x", "-o", "y"])
+    main(["config"])                     # no -c needed

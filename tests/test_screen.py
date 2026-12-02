@@ -159,6 +159,7 @@ def test_a_malformed_index_line_is_reported_with_its_line_number(tmp_path):
         read_spacer_map(path)
 
 
+@needs_rnafold
 def test_a_blank_position_means_not_stated(config, ruleset):
     """A half-filled position column is ordinary input, not an error."""
     rows = screen(entries(("blank", JUNCTION_ONLY, ""),
@@ -169,6 +170,7 @@ def test_a_blank_position_means_not_stated(config, ruleset):
     assert {r["sequence_verdict"] for r in rows} == {"FAIL"}
 
 
+@needs_rnafold
 def test_an_unknown_position_says_which_ones_exist(config, ruleset):
     with pytest.raises(SystemExit, match="architecture.positions"):
         screen(entries(("x", CLEAN, "3")), ruleset,
@@ -176,6 +178,7 @@ def test_an_unknown_position_says_which_ones_exist(config, ruleset):
                log=lambda *a: None)
 
 
+@needs_rnafold
 def test_cli_accepts_a_half_filled_position_column(tmp_path):
     src = tmp_path / "mixed.csv"
     src.write_text(f"id,spacer,position\na,{CLEAN},1\nb,{CLEAN},\n")

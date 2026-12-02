@@ -8,7 +8,7 @@ this repository.
 Eight spacers for trying `ntc screen` without any reference data:
 
 ```bash
-ntc screen -c configs/encas12a_two_spacer_array.yaml examples/demo_spacers.csv -o report.csv
+ntc screen -c encas12a_two_spacer_array examples/demo_spacers.csv -o report.csv
 ```
 
 Each is constructed to trip one rule, so the report shows what each failure
@@ -32,14 +32,14 @@ repeats depending on which position of the array it is cloned into.
 ## `demo_mixed_lengths.fa` — FASTA, several lengths at once
 
 ```bash
-ntc screen -c configs/minimal.yaml examples/demo_mixed_lengths.fa -o report.csv
+ntc screen -c minimal examples/demo_mixed_lengths.fa -o report.csv
 ```
 
-`minimal.yaml` allows 19–23 nt and declares no scaffold junctions, so this runs
+The `minimal` config allows 19–23 nt and declares no scaffold junctions, so this runs
 without RNAfold. Each spacer is judged at its own length — GC is a fraction of
 the actual length, not of a nominal one — and the 16-mer falls outside the
 configured range and is rejected as `alphabet`.
 
-Screening the same file against `encas12a_two_spacer_array.yaml`, which allows
+Screening the same file against `encas12a_two_spacer_array`, which allows
 only 23 nt, rejects everything shorter. That is the intended behaviour: the
 allowed lengths are a property of the construct, not of the input file.

@@ -27,4 +27,4 @@ ntc = "ntcdesign.cli:main"
 packages = ["ntcdesign"]
 
 [tool.setuptools.package-data]
-ntcdesign = ["data/*.csv"]
+ntcdesign = ["data/*.csv", "configs/*.yaml"]

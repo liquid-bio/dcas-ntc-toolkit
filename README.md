@@ -35,10 +35,28 @@ useful than a workaround.
 ## Install
 
 ```bash
-pip install -e .
+pip install git+https://github.com/liquid-bio/dcas-ntc-toolkit.git
 ```
 
-Python ≥3.9. The only Python dependency is PyYAML.
+Or clone first, which also gets you the examples and the test suite:
+
+```bash
+git clone https://github.com/liquid-bio/dcas-ntc-toolkit.git
+cd dcas-ntc-toolkit
+pip install .            # -e instead, if you mean to change the code
+```
+
+Python ≥3.9, and PyYAML is the only Python dependency.
+
+The configs travel with the package, so an installed copy needs nothing else
+to start from:
+
+```bash
+ntc config                          # list what ships
+ntc config minimal > my.yaml        # copy one out, edit, pass it with -c
+```
+
+`-c` takes either a path or the bare name of a bundled config.
 
 Two external tools are needed for the full pipeline and are not bundled:
 
@@ -53,7 +71,7 @@ fold; with `junctions: []` it needs neither.
 ### Screening spacers you already have
 
 ```bash
-ntc screen -c configs/encas12a_two_spacer_array.yaml examples/demo_spacers.csv -o report.csv
+ntc screen -c encas12a_two_spacer_array my_spacers.csv -o report.csv
 ```
 
 Input can be FASTA, CSV, TSV, or a bare list of one spacer per line. Lengths may
@@ -81,7 +99,7 @@ long cluster jobs, so the steps exchange plain CSV and any scheduler can drive
 them.
 
 ```bash
-CFG=configs/encas12a_two_spacer_array.yaml   # or your own copy
+CFG=encas12a_two_spacer_array    # a bundled name, or a path to your own copy
 
 # Sequence rules and junction folding
 ntc -c $CFG design generate -o candidates.csv
@@ -113,9 +131,11 @@ Nothing in the package hardcodes a species, a vector, or a laboratory's library.
 
 | Config | What it is |
 |---|---|
-| [`encas12a_two_spacer_array.yaml`](configs/encas12a_two_spacer_array.yaml) | The validated reference setup: 5′ PAM, 23 nt, four array junctions |
-| [`spcas9_single_spacer.yaml`](configs/spcas9_single_spacer.yaml) | 3′ PAM, 20 nt, one sgRNA scaffold junction |
-| [`minimal.yaml`](configs/minimal.yaml) | Sequence rules only — no scaffold, mixed lengths, no RNAfold |
+| [`encas12a_two_spacer_array`](ntcdesign/configs/encas12a_two_spacer_array.yaml) | The validated reference setup: 5′ PAM, 23 nt, four array junctions |
+| [`spcas9_single_spacer`](ntcdesign/configs/spcas9_single_spacer.yaml) | 3′ PAM, 20 nt, one sgRNA scaffold junction |
+| [`minimal`](ntcdesign/configs/minimal.yaml) | Sequence rules only — no scaffold, mixed lengths, no RNAfold |
+
+`ntc config <name>` prints any of them; edit the copy and pass it with `-c`.
 
 The parts you are most likely to change:
 

@@ -230,6 +230,7 @@ def test_clamping_does_not_change_scores_within_the_reference_range():
         assert rank_score(row("x", 60.9, mismatch=mismatch), WEIGHTS) == expected
 
 
+@needs_rnafold
 def test_running_out_of_tries_is_reported():
     """Asking for more than the rules can supply must not pass silently."""
     import ntcdesign.config as _cfg
@@ -244,6 +245,7 @@ def test_running_out_of_tries_is_reported():
     assert any("target of 500" in m for m in messages), messages
 
 
+@needs_rnafold
 def test_length_override_reaches_the_rules_too(tmp_path):
     """--length used to change only what was generated, not what was accepted,
     so every spacer was rejected for having the wrong length."""

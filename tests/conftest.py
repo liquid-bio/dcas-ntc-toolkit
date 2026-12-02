@@ -8,7 +8,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-CONFIGS = ROOT / "configs"
+CONFIGS = ROOT / "ntcdesign" / "configs"
 CONFIG = CONFIGS / "encas12a_two_spacer_array.yaml"
 CAS9_CONFIG = CONFIGS / "spcas9_single_spacer.yaml"
 MINIMAL_CONFIG = CONFIGS / "minimal.yaml"

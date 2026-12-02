@@ -144,6 +144,19 @@ def layouts_from_manifest(nuclease, rows, require_output=True, mode=""):
     return out
 
 
+# ---- config -----------------------------------------------------------------
+def cmd_config(args):
+    """Print a bundled config, so an installed copy can be edited without the
+    repository checked out."""
+    if args.name is None:
+        print("configs that ship with the package:")
+        for name in cfg.bundled():
+            print(f"  {name}")
+        print("\nntc config <name> > my.yaml   # then edit and pass with -c")
+        return
+    print(cfg.resolve(args.name).read_text(), end="")
+
+
 # ---- regions ----------------------------------------------------------------
 def cmd_regions(args):
     config = cfg.load(args.config)
@@ -349,23 +362,37 @@ def cmd_screen(args):
 
 # ---- entry point ------------------------------------------------------------
 def main(argv=None):
+    # -c is accepted before or after the subcommand. The copy on each
+    # subparser suppresses its default, so an absent flag there does not
+    # overwrite the one given at the top level.
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("-c", "--config", default=argparse.SUPPRESS,
+                        help="YAML config: a path, or the name of one bundled "
+                             "with the package (see `ntc config`)")
+
     parser = argparse.ArgumentParser(
         prog="ntc",
         description="Design and screen non-targeting control spacers for "
                     "dCas effector screens (CRISPRa, CRISPRi).",
         epilog="design builds a new control set; screen judges spacers you "
                "already have. Both use the same rules and gates.")
-    parser.add_argument("-c", "--config", required=True, help="YAML config")
+    parser.add_argument("-c", "--config", default=None,
+                        help="YAML config: a path, or the name of one bundled "
+                             "with the package (see `ntc config`)")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("regions", help="build the regulatory search region")
+    p = sub.add_parser("config", help="list or print the bundled configs")
+    p.add_argument("name", nargs="?")
+    p.set_defaults(func=cmd_config)
+
+    p = sub.add_parser("regions", parents=[common], help="build the regulatory search region")
     p.add_argument("-o", "--out", default="search_regions.txt")
     p.set_defaults(func=cmd_regions)
 
-    d = sub.add_parser("design", help="design a new control set")
+    d = sub.add_parser("design", parents=[common], help="design a new control set")
     steps = d.add_subparsers(dest="step", required=True)
 
-    p = steps.add_parser("generate", help="sequence rules and junction folding")
+    p = steps.add_parser("generate", parents=[common], help="sequence rules and junction folding")
     p.add_argument("-o", "--out", required=True)
     p.add_argument("-n", type=int, help="override generate.target_candidates")
     p.add_argument("--seed", type=int)
@@ -373,21 +400,21 @@ def main(argv=None):
                    help="override architecture.spacer_lengths")
     p.set_defaults(func=cmd_generate)
 
-    p = steps.add_parser("scan-input", help="write Cas-OFFinder inputs")
+    p = steps.add_parser("scan-input", parents=[common], help="write Cas-OFFinder inputs")
     p.add_argument("--mode", choices=("seed", "full"), required=True)
     p.add_argument("--candidates", required=True)
     p.add_argument("--prefix", required=True)
     p.add_argument("--target", help="override the sequence the scan runs on")
     p.set_defaults(func=cmd_scan_input)
 
-    p = steps.add_parser("run-scans", help="run Cas-OFFinder over a manifest")
+    p = steps.add_parser("run-scans", parents=[common], help="run Cas-OFFinder over a manifest")
     p.add_argument("--manifest", required=True)
     p.add_argument("--mode", choices=("seed", "full"))
     p.add_argument("--device", default="C", help="C, G or A")
     p.add_argument("--force", action="store_true")
     p.set_defaults(func=cmd_run_scans)
 
-    p = steps.add_parser("score-seed", help="rank by seed-scan background")
+    p = steps.add_parser("score-seed", parents=[common], help="rank by seed-scan background")
     p.add_argument("--candidates", required=True)
     p.add_argument("--manifest", required=True)
     p.add_argument("--whole-genome", action="store_true",
@@ -399,7 +426,7 @@ def main(argv=None):
     p.add_argument("--pass-out", help="write only the candidates above the floor")
     p.set_defaults(func=cmd_score_seed)
 
-    p = steps.add_parser("finalize", help="apply gates and select")
+    p = steps.add_parser("finalize", parents=[common], help="apply gates and select")
     p.add_argument("--candidates", required=True)
     p.add_argument("--seed-scores", required=True)
     p.add_argument("--index", required=True)
@@ -412,12 +439,17 @@ def main(argv=None):
     p.add_argument("--all-out")
     p.set_defaults(func=cmd_finalize)
 
-    p = sub.add_parser("screen", help="judge spacers you already have")
+    p = sub.add_parser("screen", parents=[common], help="judge spacers you already have")
     p.add_argument("spacers", help="FASTA, CSV, TSV, or one spacer per line")
     p.add_argument("-o", "--out", required=True)
     p.set_defaults(func=cmd_screen)
 
     args = parser.parse_args(argv)
+    if not hasattr(args, "config"):
+        args.config = None
+    if args.command != "config" and not args.config:
+        parser.error("-c/--config is required; `ntc config` lists the "
+                     "bundled ones")
     args.func(args)
 
 

@@ -15,6 +15,7 @@ from . import regions
 from .offtarget import NucleaseLayout
 
 PACKAGE_DATA = Path(__file__).parent / "data"
+BUNDLED_CONFIGS = Path(__file__).parent / "configs"
 MISSING = object()
 
 
@@ -171,6 +172,25 @@ class Config:
         return {gc_key(gc): n for gc, n in entries}
 
 
+def bundled():
+    """Configs shipped inside the package, so a pip install is self-sufficient."""
+    return sorted(p.stem for p in BUNDLED_CONFIGS.glob("*.yaml"))
+
+
+def resolve(path):
+    """A filesystem path, or the bare name of a bundled config."""
+    candidate = Path(path)
+    if candidate.exists():
+        return candidate
+    builtin = BUNDLED_CONFIGS / f"{candidate.stem}.yaml"
+    if builtin.exists():
+        return builtin
+    raise SystemExit(
+        f"no config at {path}. Give a file, or the name of one that ships "
+        f"with the package: {', '.join(bundled())}")
+
+
 def load(path):
+    path = resolve(path)
     with open(path) as fh:
         return Config(yaml.safe_load(fh), source=path)
