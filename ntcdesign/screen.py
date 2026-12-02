@@ -66,10 +66,19 @@ def read_spacers(path, id_column=None, sequence_column=None):
 
 
 def junctions_for(ruleset, position, position_map):
-    """The junction subset a spacer at `position` actually sees."""
-    if position is None or not position_map:
+    """The junction subset a spacer at `position` actually sees.
+
+    A blank position means "not stated", which is the same as not supplying the
+    column: a half-filled position column is an ordinary thing to be handed.
+    """
+    if position is None or not position_map or not str(position).strip():
         return ruleset.junctions
-    labels = set(position_map[str(position)])
+    key = str(position).strip()
+    if key not in position_map:
+        raise SystemExit(
+            f"position {key!r} is not in architecture.positions; "
+            f"this config defines {', '.join(sorted(position_map))}")
+    labels = set(position_map[key])
     return [j for j in ruleset.junctions if j[0] in labels]
 
 

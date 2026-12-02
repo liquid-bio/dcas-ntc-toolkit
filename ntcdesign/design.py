@@ -121,6 +121,10 @@ def generate(ruleset, n_target, seed, library=None, min_mutual=8,
         f"({len(kept) / tries * 100:.1f}%)")
     for name, count in reasons.most_common():
         log(f"   {name:16s} {count:9d}  ({count / tries * 100:5.1f}%)")
+    if sum(remaining.values()) > 0:
+        log(f"   WARNING: stopped after max_tries={max_tries} with "
+            f"{sum(remaining.values())} of {n_target} still wanted. The rules "
+            f"may be too tight for this GC range, or max_tries too low.")
 
     if ruleset.junctions:
         needed = fold_inputs(kept, ruleset.junctions)
@@ -149,6 +153,10 @@ def generate(ruleset, n_target, seed, library=None, min_mutual=8,
                for c in chosen if len(c["spacer"]) == len(row["spacer"])):
             chosen.append(row)
     log(f"after mutual Hamming >= {min_mutual}: {len(chosen)}")
+    if len(chosen) < n_target:
+        log(f"   NOTE: {len(chosen)} candidates from a target of {n_target}. "
+            f"The folding and distance gates run after generation, so ask for "
+            f"more than you need.")
 
     chosen.sort(key=lambda r: r["spacer"])
     for i, row in enumerate(chosen, 1):

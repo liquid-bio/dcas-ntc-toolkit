@@ -227,3 +227,17 @@ def test_clamping_does_not_change_scores_within_the_reference_range():
     for mismatch in range(2, 8):
         expected = (7 - mismatch) * WEIGHTS["min_total_mismatch"]
         assert rank_score(row("x", 60.9, mismatch=mismatch), WEIGHTS) == expected
+
+
+def test_running_out_of_tries_is_reported():
+    """Asking for more than the rules can supply must not pass silently."""
+    import ntcdesign.config as _cfg
+    from conftest import CONFIG as _C
+    ruleset = _cfg.load(_C).ruleset()
+    messages = []
+    rows, stats = generate(ruleset, n_target=500, seed=1, min_mutual=8,
+                           ddg_min=-2.0, max_tries=200, log=messages.append)
+    assert stats["tries"] == 200
+    assert len(rows) < 500
+    assert any("max_tries" in m for m in messages), messages
+    assert any("target of 500" in m for m in messages), messages

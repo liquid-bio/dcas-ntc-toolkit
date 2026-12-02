@@ -205,8 +205,6 @@ def test_only_the_all_n_scan_is_used_for_gating():
     """also_scan may hold weakly-bindable PAMs such as Cas9's NAG. Gating must
     run on the PAM-agnostic superset, not on those, or hits outside the listed
     patterns would never be seen."""
-    from ntcdesign.cli import read_manifest
-    import io, csv as _csv
     rows = [dict(mode="full", pam=p, spacer_length="20", input="-", output="-")
             for p in ("NGG", "NAG", "NNN")]
     agnostic = [r for r in rows if set(r["pam"]) == {"N"}]
