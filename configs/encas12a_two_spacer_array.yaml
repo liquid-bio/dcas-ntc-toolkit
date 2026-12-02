@@ -56,6 +56,10 @@ search_region:
   tss_upstream: 2000
   tss_downstream: 1000
   ccre_pad: 500
+  # A GTF calls every gene `gene`; Ensembl GFF3 splits them by biotype and the
+  # non-coding ones outnumber the coding ones. Taking only `gene` from a GFF3
+  # would drop about two thirds of the annotation.
+  gene_features: [gene, ncRNA_gene, pseudogene]
 
 seed_scan:
   seed_mismatch: 2            # mismatches allowed inside the seed

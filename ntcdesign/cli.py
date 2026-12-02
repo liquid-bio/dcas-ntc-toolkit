@@ -121,7 +121,8 @@ def cmd_regions(args):
             ccre_bed=config.path("reference.ccre_bed"),
             upstream=config["search_region.tss_upstream"],
             downstream=config["search_region.tss_downstream"],
-            ccre_pad=config["search_region.ccre_pad"])
+            ccre_pad=config["search_region.ccre_pad"],
+            gene_features=config.gene_features())
     total = regions.write_regions(built, args.out)
     print(f"merged intervals: {len(built)}\ntotal bases     : {total / 1e6:.1f} Mb")
 
@@ -237,7 +238,9 @@ def cmd_finalize(args):
 
     region_index = regions.RegionIndex(regions.read_regions(args.regions))
     annotation = config.path("reference.annotation")
-    tss_index = regions.TssIndex(regions.read_tss(annotation)) if annotation else None
+    tss_index = regions.TssIndex(
+        regions.read_tss(annotation, features=config.gene_features())) \
+        if annotation else None
     print(f"search region: {region_index.n_intervals()} intervals, "
           f"{region_index.n_bases() / 1e6:.1f} Mb")
 

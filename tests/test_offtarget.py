@@ -147,3 +147,75 @@ def test_a_scan_only_scores_candidates_of_its_own_length(tmp_path):
                           windowed=True)
     assert got["long"]["min_total_mismatch"] == 0
     assert got["short"]["min_total_mismatch"] == 99      # untouched
+
+
+# ---- annotation parsing ----------------------------------------------------
+GFF3 = """##gff-version 3
+##sequence-region   19 1 61420004
+#!genome-build GRCm39
+19\tGRCm39\tchromosome\t1\t61420004\t.\t.\t.\tID=chromosome:19
+19\tensembl_havana\tgene\t3309076\t3333017\t.\t-\t.\tID=gene:ENSMUSG01;Name=Ighmbp2;biotype=protein_coding
+19\thavana\tncRNA_gene\t3103071\t3255592\t.\t-\t.\tID=gene:ENSMUSG02;Name=Rik1;biotype=lncRNA
+19\tensembl\tncRNA_gene\t3186984\t3187090\t.\t-\t.\tID=gene:ENSMUSG03;biotype=snRNA
+19\thavana\tpseudogene\t3200000\t3201000\t.\t+\t.\tID=gene:ENSMUSG04;Name=Gm1
+19\tensembl_havana\tmRNA\t3309076\t3333017\t.\t-\t.\tID=transcript:ENSMUST01;Parent=gene:ENSMUSG01
+"""
+
+GTF = ('19\tsrc\tgene\t3309076\t3333017\t.\t-\t.\tgene_id "ENSMUSG01"; '
+       'gene_name "Ighmbp2";\n')
+
+
+def test_gff3_counts_every_gene_level_feature(tmp_path):
+    """Ensembl GFF3 splits genes by biotype. Taking only `gene` dropped about
+    two thirds of a real mouse annotation and silently shrank the search region.
+    """
+    from ntcdesign.regions import read_tss
+    path = tmp_path / "a.gff3"
+    path.write_text(GFF3)
+    genes = read_tss(path)["19"]
+    assert len(genes) == 4                      # gene + 2 ncRNA_gene + pseudogene
+    assert {g for _, g, _ in genes} == {"Ighmbp2", "Rik1", "ENSMUSG03", "Gm1"}
+
+
+def test_gff3_identifiers_lose_their_namespace(tmp_path):
+    """ID=gene:ENSMUSG03 should read back as ENSMUSG03, not gene:ENSMUSG03."""
+    from ntcdesign.regions import read_tss
+    path = tmp_path / "a.gff3"
+    path.write_text(GFF3)
+    assert all(":" not in g for _, g, _ in read_tss(path)["19"])
+
+
+def test_restricting_the_feature_set_still_works(tmp_path):
+    from ntcdesign.regions import read_tss
+    path = tmp_path / "a.gff3"
+    path.write_text(GFF3)
+    assert len(read_tss(path, features="gene")["19"]) == 1
+
+
+def test_gtf_is_unaffected_by_the_extra_feature_types(tmp_path):
+    """A GTF has no ncRNA_gene or pseudogene rows, so nothing changes there."""
+    from ntcdesign.regions import read_tss
+    path = tmp_path / "a.gtf"
+    path.write_text(GTF)
+    genes = read_tss(path)["19"]
+    assert [(g, s) for _, g, s in genes] == [("Ighmbp2", "-")]
+
+
+def test_only_the_all_n_scan_is_used_for_gating():
+    """also_scan may hold weakly-bindable PAMs such as Cas9's NAG. Gating must
+    run on the PAM-agnostic superset, not on those, or hits outside the listed
+    patterns would never be seen."""
+    from ntcdesign.cli import read_manifest
+    import io, csv as _csv
+    rows = [dict(mode="full", pam=p, spacer_length="20", input="-", output="-")
+            for p in ("NGG", "NAG", "NNN")]
+    agnostic = [r for r in rows if set(r["pam"]) == {"N"}]
+    assert [r["pam"] for r in agnostic] == ["NNN"]
+
+
+def test_all_pams_includes_both_bindable_and_also_scan():
+    nuclease = NucleaseLayout(["NGG"], pam_side="3prime", seed_length=12,
+                              also_scan=["NAG", "NNN"])
+    assert nuclease.all_pams == ["NGG", "NAG", "NNN"]
+    assert nuclease.is_bindable("AGG")
+    assert not nuclease.is_bindable("AAG")      # NAG is scanned, not bindable

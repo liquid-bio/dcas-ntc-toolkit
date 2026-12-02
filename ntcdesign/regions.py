@@ -19,6 +19,12 @@ GTF_ID = re.compile(r'gene_id "([^"]+)"')
 GFF_NAME = re.compile(r"(?:^|;)(?:Name|gene_name)=([^;]+)")
 GFF_ID = re.compile(r"(?:^|;)(?:gene_id|ID)=([^;]+)")
 
+# A GTF calls every gene `gene`. Ensembl GFF3 splits them by biotype, and the
+# non-coding ones outnumber the coding ones -- taking only `gene` from a mouse
+# GFF3 drops about two thirds of the annotation and silently shrinks the search
+# region. Override with search_region.gene_features if your file differs.
+GENE_FEATURES = frozenset({"gene", "ncRNA_gene", "pseudogene"})
+
 
 def _open(path):
     return gzip.open(path, "rt") if str(path).endswith(".gz") else open(path)
@@ -29,19 +35,22 @@ def gene_label(attributes):
     for pattern in (GTF_NAME, GTF_ID, GFF_NAME, GFF_ID):
         m = pattern.search(attributes)
         if m:
-            return m.group(1).strip()
+            # GFF3 identifiers are namespaced, e.g. ID=gene:ENSMUSG00000024831
+            return m.group(1).strip().split(":", 1)[-1]
     return ""
 
 
-def read_tss(annotation, keep=None, feature="gene"):
+def read_tss(annotation, keep=None, features=GENE_FEATURES):
     """chrom -> sorted [(position, gene, strand)]. Accepts GTF or GFF3."""
+    if isinstance(features, str):
+        features = {features}
     tss = defaultdict(list)
     with _open(annotation) as fh:
         for line in fh:
             if line.startswith("#"):
                 continue
             f = line.rstrip("\n").split("\t")
-            if len(f) < 9 or f[2] != feature or (keep and f[0] not in keep):
+            if len(f) < 9 or f[2] not in features or (keep and f[0] not in keep):
                 continue
             start, end, strand = int(f[3]) - 1, int(f[4]), f[6]
             tss[f[0]].append((start if strand == "+" else end,
@@ -111,12 +120,14 @@ def merge(intervals, chrom_lengths=None):
 
 
 def build_search_regions(fai, annotation=None, ccre_bed=None, extra_bed=None,
-                         upstream=2000, downstream=1000, ccre_pad=500):
+                         upstream=2000, downstream=1000, ccre_pad=500,
+                         gene_features=GENE_FEATURES):
     """TSS windows unioned with any supplied regulatory BEDs."""
     lengths = read_chrom_lengths(fai)
     intervals = []
     if annotation:
-        for chrom, entries in read_tss(annotation, keep=lengths).items():
+        for chrom, entries in read_tss(annotation, keep=lengths,
+                                       features=gene_features).items():
             intervals += [(chrom, pos - upstream, pos + downstream)
                           for pos, _, _ in entries]
     if ccre_bed:

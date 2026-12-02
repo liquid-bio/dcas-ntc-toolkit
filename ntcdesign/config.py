@@ -11,6 +11,7 @@ import yaml
 
 from .constraints import RuleSet, compile_enzyme_sites, load_enzyme_sites
 from .design import gc_key
+from . import regions
 from .offtarget import NucleaseLayout
 
 PACKAGE_DATA = Path(__file__).parent / "data"
@@ -95,6 +96,11 @@ class Config:
             pam_side=self.get("nuclease.pam.side", "5prime"),
             seed_length=self["nuclease.seed_length"],
             also_scan=self.get("nuclease.pam.also_scan") or [])
+
+    def gene_features(self):
+        """Feature types that count as a gene; GFF3 files split them up."""
+        configured = self.get("search_region.gene_features")
+        return frozenset(configured) if configured else regions.GENE_FEATURES
 
     def gc_quota(self):
         """-> {"52.2": 23, ...} from a list of {gc, n} entries.
