@@ -149,3 +149,25 @@ def test_an_exactly_repeated_row_is_tolerated(tmp_path):
                     "c1,CAGCGATCCCATCTAAGGGATTC\n"
                     "c1,CAGCGATCCCATCTAAGGGATTC\n")
     assert read_spacer_map(path) == {"c1": "CAGCGATCCCATCTAAGGGATTC"}
+
+
+@pytest.mark.parametrize("content,pattern", [
+    ("", "no rows"),
+    ("candidate_id,spacer\n", "no rows"),
+    ("candidate_id,note\nc1,x\n", "no sequence column"),
+])
+def test_an_unusable_candidate_file_says_why(tmp_path, content, pattern):
+    """An earlier step filtering everything out leaves exactly these files."""
+    from ntcdesign.cli import read_spacer_map
+    path = tmp_path / "c.csv"
+    path.write_text(content)
+    with pytest.raises(SystemExit, match=pattern):
+        read_spacer_map(path)
+
+
+def test_a_header_only_spacer_list_says_why(tmp_path):
+    from ntcdesign.screen import read_spacers
+    path = tmp_path / "s.csv"
+    path.write_text("id,spacer\n")
+    with pytest.raises(SystemExit, match="header but no rows"):
+        read_spacers(path)

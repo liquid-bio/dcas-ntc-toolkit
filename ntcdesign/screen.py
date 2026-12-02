@@ -56,6 +56,8 @@ def read_spacers(path, id_column=None, sequence_column=None):
 
     delimiter = "\t" if "\t" in lines[0] else ","
     rows = list(csv.DictReader(lines, delimiter=delimiter))
+    if not rows:
+        raise SystemExit(f"{path} has a header but no rows")
     columns = list(rows[0])
     id_col = id_column or next(
         (c for c in columns if c.lower() in ID_COLUMNS), columns[0])

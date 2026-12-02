@@ -77,8 +77,17 @@ def read_spacer_map(path):
                 pairs.append((fields[0], fields[1]))
         return _mapping(pairs, path)
     rows = read_csv(path)
+    if not rows:
+        raise SystemExit(
+            f"{path} has no rows. An earlier step may have filtered everything "
+            f"out -- check the counts it printed.")
     key = next((c for c in rows[0] if c.lower() in screen.ID_COLUMNS),
                list(rows[0])[0])
+    if "spacer" not in rows[0]:
+        raise SystemExit(
+            f"no sequence column in {path}; expected one of "
+            f"{', '.join(screen.SEQUENCE_COLUMNS)}, found "
+            f"{', '.join(rows[0])}")
     return _mapping([(r[key], r["spacer"]) for r in rows], path)
 
 
