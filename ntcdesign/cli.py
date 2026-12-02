@@ -158,7 +158,9 @@ def cmd_regions(args):
 # ---- design -----------------------------------------------------------------
 def cmd_generate(args):
     config = cfg.load(args.config)
-    ruleset = config.ruleset()
+    # --length has to reach the rules too, or every spacer of the new length is
+    # rejected for having the wrong one and the run silently produces nothing.
+    ruleset = config.ruleset(spacer_lengths=args.length or None)
     rows, _ = design.generate(
         ruleset,
         n_target=args.n or config["generate.target_candidates"],
@@ -168,6 +170,11 @@ def cmd_generate(args):
         ddg_min=config["rules.junction_ddg_min"],
         lengths=args.length or None,
         rnafold=config.get("tools.rnafold", "RNAfold"))
+    if not rows:
+        raise SystemExit(
+            "no candidate survived generation, so nothing was written. Loosen "
+            "the sequence rules, widen rules.gc, or raise generate."
+            "target_candidates.")
     write_csv(args.out, rows, ["candidate_id", "spacer", "length", "gc_percent",
                                "worst_junction_ddg", "worst_junction"])
 

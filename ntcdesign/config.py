@@ -112,13 +112,15 @@ class Config:
                         repeats[right] if right else None))
         return out
 
-    def ruleset(self, junctions=None):
+    def ruleset(self, junctions=None, spacer_lengths=None):
+        """spacer_lengths overrides the config, for a one-off run at another
+        length. Without it the rules would keep rejecting the new length."""
         enzymes = self.path("rules.enzymes", PACKAGE_DATA / "enzymes_default.csv")
         if not Path(enzymes).exists():
             raise SystemExit(f"`rules.enzymes` points at {enzymes}, which does "
                              f"not exist")
         return RuleSet(
-            spacer_lengths=self.spacer_lengths,
+            spacer_lengths=spacer_lengths or self.spacer_lengths,
             junctions=self.junctions if junctions is None else junctions,
             enzyme_patterns=compile_enzyme_sites(load_enzyme_sites(enzymes)),
             gc_range=self.number_pair("rules.gc"),

@@ -1,4 +1,5 @@
 """Generation, library distance, and final selection."""
+import pytest
 from conftest import MINIMAL_CONFIG, clean_spacers, needs_rnafold
 
 from ntcdesign import config as cfg
@@ -241,3 +242,33 @@ def test_running_out_of_tries_is_reported():
     assert len(rows) < 500
     assert any("max_tries" in m for m in messages), messages
     assert any("target of 500" in m for m in messages), messages
+
+
+def test_length_override_reaches_the_rules_too(tmp_path):
+    """--length used to change only what was generated, not what was accepted,
+    so every spacer was rejected for having the wrong length."""
+    import ntcdesign.config as _cfg
+    from conftest import CONFIG as _C
+    config = _cfg.load(_C)
+    assert config.spacer_lengths == [23]
+    ruleset = config.ruleset(spacer_lengths=[20, 21])
+    assert ruleset.spacer_lengths == frozenset({20, 21})
+    rows, _ = generate(ruleset, n_target=30, seed=2, min_mutual=6,
+                       ddg_min=-2.0, lengths=[20, 21], log=lambda *a: None)
+    assert rows
+    assert {r["length"] for r in rows} == {20, 21}
+
+
+def test_an_impossible_gc_range_says_so():
+    import ntcdesign.config as _cfg
+    from conftest import CONFIG as _C
+    import os, tempfile, yaml
+    with open(_C) as fh:
+        data = yaml.safe_load(fh)
+    data["rules"]["gc"] = [99.0, 99.5]
+    path = os.path.join(tempfile.mkdtemp(), "c.yaml")
+    with open(path, "w") as fh:
+        yaml.safe_dump(data, fh)
+    ruleset = _cfg.load(path).ruleset()
+    with pytest.raises(SystemExit, match="no GC count"):
+        generate(ruleset, n_target=5, seed=1, log=lambda *a: None)
