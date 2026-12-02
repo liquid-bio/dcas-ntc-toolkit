@@ -217,3 +217,34 @@ def test_all_pams_includes_both_bindable_and_also_scan():
     assert nuclease.all_pams == ["NGG", "NAG", "NNN"]
     assert nuclease.is_bindable("AGG")
     assert not nuclease.is_bindable("AAG")      # NAG is scanned, not bindable
+
+
+# ---- crash safety -----------------------------------------------------------
+def test_a_killed_scan_leaves_no_output_to_mistake_for_a_finished_one(tmp_path):
+    """The dangerous direction: a truncated scan has fewer hits, so candidates
+    read as having fewer off-targets than they really do."""
+    import subprocess as sp
+    from ntcdesign.offtarget import run
+
+    fake = tmp_path / "fake-cas-offinder"
+    fake.write_text("#!/bin/sh\nprintf 'half a line' > \"$3\"\nexit 1\n")
+    fake.chmod(0o755)
+
+    out = tmp_path / "scan.tsv"
+    with pytest.raises(sp.CalledProcessError):
+        run(tmp_path / "in.txt", out, binary=str(fake))
+
+    assert not out.exists(), "a failed scan must not leave an output behind"
+    assert not list(tmp_path.glob("*.partial")), "temporary file not cleaned up"
+
+
+def test_a_successful_scan_is_renamed_into_place(tmp_path):
+    from ntcdesign.offtarget import run
+    fake = tmp_path / "fake-cas-offinder"
+    fake.write_text("#!/bin/sh\nprintf 'q\\tchr1\\t1\\tACGT\\t+\\t0\\n' > \"$3\"\n")
+    fake.chmod(0o755)
+
+    out = tmp_path / "scan.tsv"
+    run(tmp_path / "in.txt", out, binary=str(fake))
+    assert out.read_text().startswith("q\tchr1")
+    assert not list(tmp_path.glob("*.partial"))

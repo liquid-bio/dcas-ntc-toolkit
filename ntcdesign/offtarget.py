@@ -14,9 +14,11 @@ A Cas-OFFinder run fixes one PAM pattern and one spacer length, so a library
 that mixes PAM patterns or spacer lengths needs one input file per combination.
 `NucleaseLayout.scans()` enumerates them.
 """
+import os
 import re
 import subprocess
 from collections import defaultdict
+from pathlib import Path
 
 IUPAC = {"A": "A", "C": "C", "G": "G", "T": "T", "R": "AG", "Y": "CT",
          "S": "GC", "W": "AT", "K": "GT", "M": "AC", "B": "CGT", "D": "AGT",
@@ -127,7 +129,23 @@ def write_input(path, target, pattern, queries):
 
 
 def run(infile, outfile, device="C", binary="cas-offinder"):
-    subprocess.run([binary, str(infile), device, str(outfile)], check=True)
+    """Run one scan, writing through a temporary file and renaming on success.
+
+    A scan killed partway through -- a job hitting its wall time, a node going
+    down -- would otherwise leave a truncated output that looks finished to the
+    next step. Fewer hits read as fewer off-targets, so candidates come back
+    looking safer than they are, which is the wrong direction to fail in. The
+    temporary name carries the pid so concurrent runs of the same row do not
+    write over each other before the rename.
+    """
+    outfile = Path(outfile)
+    partial = outfile.with_name(f"{outfile.name}.{os.getpid()}.partial")
+    try:
+        subprocess.run([binary, str(infile), device, str(partial)], check=True)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+    partial.replace(outfile)
 
 
 def parse(path):
@@ -197,12 +215,21 @@ def score_seed_scan(outputs, spacers, windowed=True, max_total_mismatch=6):
 
 
 # ---- full scan gating -------------------------------------------------------
+HIT_WARNING_THRESHOLD = 2_000_000
+
+
 def collect_hits(outputs, nuclease, spacers, region_index, vector_contigs,
-                 tss_index=None, windowed=False):
+                 tss_index=None, windowed=False, log=print):
     """Annotate every full-scan hit with PAM bindability and location.
 
     outputs: iterable of (path, ScanLayout). tss_index only supplies the gene
     name quoted in failure messages; the verdict depends on region membership.
+
+    Unlike the seed scan, this holds every hit in memory, at roughly 430 MB per
+    million. That is irrelevant at the intended operating point -- a 23-mer at
+    three mismatches hits a mammalian genome only tens of times -- but hit
+    counts grow combinatorially with the mismatch allowance, so a raised
+    `genome_scan.max_mismatch` is the thing that makes this expensive.
     """
     # Several candidates may carry the same sequence; a hit belongs to all of
     # them, so this maps to a list rather than to one name.
@@ -233,6 +260,12 @@ def collect_hits(outputs, nuclease, spacers, region_index, vector_contigs,
                     else "elsewhere", gene=gene, tss_offset=offset)
             for name in names:
                 hits[name].append(dict(record))
+
+    total = sum(len(v) for v in hits.values())
+    if total >= HIT_WARNING_THRESHOLD:
+        log(f"   WARNING: {total:,} hits held in memory (~{total * 430 / 1e6:.0f} MB). "
+            f"That is far above what a few mismatches should produce -- check "
+            f"genome_scan.max_mismatch and the spacer length.")
     return hits
 
 

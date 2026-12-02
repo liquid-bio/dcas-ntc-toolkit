@@ -189,3 +189,39 @@ Spacer length is a list rather than a value, so a library that mixes lengths is
 handled in one pass. Length-sensitive comparisons stay within a length: Hamming
 distance is not defined across lengths, and a readout of a different length is
 already distinguishable from the guides it might otherwise be confused with.
+
+## Resource behaviour
+
+Measured, not estimated, because the two scanning steps behave differently and
+only one of them sees the large files.
+
+**The seed scan streams.** Scoring the reference run's real 2.44 GB output —
+29,646,503 hit rows against 3,113 candidates — peaks at **12 MB** and takes
+about three minutes. Memory is a function of the candidate count, not the hit
+count: each hit updates a per-candidate summary and is discarded.
+
+**The full scan accumulates**, at roughly **430 MB per million hits**, because
+every hit is kept so the gates can be applied to it. This is irrelevant at the
+intended operating point — a 23-mer at three mismatches hits a mammalian genome
+tens of times, and the reference run's whole PAM-agnostic scan was 34 rows —
+but hit counts grow combinatorially with the mismatch allowance. Raising
+`genome_scan.max_mismatch` is what makes this step expensive, and the run warns
+when it is holding more than two million hits.
+
+The asymmetry is the useful thing to remember: the step handed gigabytes is the
+one written to stream, and the step that accumulates is the one whose input is
+small by construction.
+
+## Crash safety
+
+Scans write through a temporary file and are renamed into place on success. A
+job killed partway through — wall time, a node going down — therefore leaves no
+output rather than a truncated one. This matters more than it sounds: a
+truncated scan has fewer hits, fewer hits read as fewer off-targets, and
+candidates come back looking safer than they are. `run-scans` skips outputs
+that already exist, so a file that looked finished but was not would quietly
+propagate.
+
+For the same reason, scoring refuses to run against a manifest with no matching
+rows. Scoring zero scans is indistinguishable in its output from scanning
+everything and finding nothing.

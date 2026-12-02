@@ -90,17 +90,17 @@ ntc -c $CFG design generate -o candidates.csv
 ntc -c $CFG regions -o search_regions.txt
 
 # Seed scan: ranks candidates by binding-level background
-ntc -c $CFG design scan-input --mode seed --candidates candidates.csv --prefix seed
-ntc -c $CFG design run-scans --manifest seed_manifest.tsv        # or your own scheduler
-ntc -c $CFG design score-seed --candidates candidates.csv --manifest seed_manifest.tsv \
+ntc -c $CFG design scan-input --mode seed --candidates candidates.csv --prefix scan
+ntc -c $CFG design run-scans --manifest scan_seed_manifest.tsv   # or your own scheduler
+ntc -c $CFG design score-seed --candidates candidates.csv --manifest scan_seed_manifest.tsv \
     -o seed_scores.csv --pass-out survivors.csv
 
 # Full-length scan, gates, and selection
-ntc -c $CFG design scan-input --mode full --candidates survivors.csv --prefix full
-ntc -c $CFG design run-scans --manifest full_manifest.tsv
+ntc -c $CFG design scan-input --mode full --candidates survivors.csv --prefix scan
+ntc -c $CFG design run-scans --manifest scan_full_manifest.tsv
 ntc -c $CFG design finalize --candidates candidates.csv --seed-scores seed_scores.csv \
-    --index full_index.tsv --manifest full_manifest.tsv --regions search_regions.txt \
-    -o controls.csv --all-out all_screened.csv
+    --index scan_full_index.tsv --manifest scan_full_manifest.tsv \
+    --regions search_regions.txt -o controls.csv --all-out all_screened.csv
 ```
 
 `run-scans` is a convenience that shells out to Cas-OFFinder row by row. On a

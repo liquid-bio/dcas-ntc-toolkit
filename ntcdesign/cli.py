@@ -92,8 +92,19 @@ def read_manifest(path, mode=None):
     return [r for r in rows if mode is None or r["mode"] == mode]
 
 
-def layouts_from_manifest(nuclease, rows, require_output=True):
-    """-> [(output path, ScanLayout)] for the rows whose output exists."""
+def layouts_from_manifest(nuclease, rows, require_output=True, mode=""):
+    """-> [(output path, ScanLayout)] for the rows whose output exists.
+
+    An empty result is refused rather than returned. Scoring nothing looks like
+    scoring everything and finding no off-target at all: every candidate comes
+    back with the no-hit sentinel and passes.
+    """
+    if not rows:
+        raise SystemExit(
+            f"the manifest has no {mode or 'matching'} rows. Scoring zero scans "
+            f"would report every candidate as having no off-target at all. "
+            f"Check that --manifest points at the file scan-input wrote for "
+            f"this step.")
     out = []
     for row in rows:
         path = Path(row["output"])
@@ -104,6 +115,8 @@ def layouts_from_manifest(nuclease, rows, require_output=True):
                     f"run: cas-offinder {row['input']} C {row['output']}")
             continue
         out.append((path, nuclease.scan(row["pam"], int(row["spacer_length"]))))
+    if not out:
+        raise SystemExit("none of the manifest's scan outputs exist yet")
     return out
 
 
@@ -178,8 +191,8 @@ def cmd_scan_input(args):
     if not manifest:
         raise SystemExit("no scans to write -- check that the candidate file "
                          "has spacers and the config lists PAM patterns")
-    write_manifest(f"{prefix}_manifest.tsv", manifest)
-    with open(f"{prefix}_index.tsv", "w") as fh:
+    write_manifest(f"{prefix}_{args.mode}_manifest.tsv", manifest)
+    with open(f"{prefix}_{args.mode}_index.tsv", "w") as fh:
         for name, spacer in spacers.items():
             fh.write(f"{name}\t{spacer}\n")
     print(f"\nrun each scan, for example:\n"
@@ -203,7 +216,7 @@ def cmd_score_seed(args):
     nuclease = config.nuclease()
     spacers = read_spacer_map(args.candidates)
     outputs = layouts_from_manifest(
-        nuclease, read_manifest(args.manifest, mode="seed"))
+        nuclease, read_manifest(args.manifest, mode="seed"), mode="seed")
     print(f"scoring {len(outputs)} scan outputs")
 
     scored = offtarget.score_seed_scan(
@@ -233,7 +246,7 @@ def cmd_finalize(args):
 
     rows = read_manifest(args.manifest, mode="full")
     agnostic = [r for r in rows if set(r["pam"]) == {"N"}]
-    outputs = layouts_from_manifest(nuclease, agnostic or rows)
+    outputs = layouts_from_manifest(nuclease, agnostic or rows, mode="full")
     print(f"gating on {len(outputs)} PAM-agnostic scan outputs")
 
     region_index = regions.RegionIndex(regions.read_regions(args.regions))
