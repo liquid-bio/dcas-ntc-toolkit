@@ -51,6 +51,19 @@ class LibraryDistance:
     def __len__(self):
         return sum(len(v) for v in self.by_length.values())
 
+    def add(self, spacer):
+        """Index one more spacer, so a growing set can be checked against
+        itself without comparing every pair."""
+        length = len(spacer)
+        if length not in self.bounds:
+            blocks = max(1, self.min_distance)
+            self.bounds[length] = [
+                (i * length // blocks, (i + 1) * length // blocks)
+                for i in range(blocks)]
+        self.by_length[length].append(spacer)
+        for b, (lo, hi) in enumerate(self.bounds[length]):
+            self.index[(length, b, spacer[lo:hi])].append(spacer)
+
     def too_close(self, spacer):
         length = len(spacer)
         if length not in self.bounds:
@@ -146,12 +159,16 @@ def generate(ruleset, n_target, seed, library=None, min_mutual=8,
                          worst_junction=where))
     log(f"passed ddG > {ddg_min}: {len(rows)} / {len(kept)}")
 
+    # Greedy, in shuffled order. The blocked index makes this near-linear
+    # instead of comparing every surviving pair, and is exact, so it keeps the
+    # candidates a full pairwise sweep would have kept.
     rng.shuffle(rows)
+    taken = LibraryDistance([], min_mutual)
     chosen = []
     for row in rows:
-        if all(hamming(row["spacer"], c["spacer"]) >= min_mutual
-               for c in chosen if len(c["spacer"]) == len(row["spacer"])):
+        if not taken.too_close(row["spacer"]):
             chosen.append(row)
+            taken.add(row["spacer"])
     log(f"after mutual Hamming >= {min_mutual}: {len(chosen)}")
     if len(chosen) < n_target:
         log(f"   NOTE: {len(chosen)} candidates from a target of {n_target}. "
