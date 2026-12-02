@@ -159,18 +159,24 @@ def generate(ruleset, n_target, seed, library=None, min_mutual=8,
 
 # ---- final selection --------------------------------------------------------
 def rank_score(row, weights):
-    """Off-target quality only.
+    """Off-target quality only. Lower is better; every term is a penalty.
 
     GC is handled by stratification: penalising distance from one GC value would
     collapse the set onto a single composition instead of spanning the library's
     range.
+
+    The mismatch term is clamped at `mismatch_reference` rather than allowed to
+    go negative. Past that distance a candidate is simply far enough, and
+    letting the term keep growing would let one dimension swamp the others --
+    a candidate with no hit at all carries the sentinel 99, which unclamped
+    would outweigh every real penalty by two orders of magnitude.
     """
     return round(
         row["n_genome_hits"] * weights["genome_hits"]
         + row["n_hits_bindable_pam"] * weights["hits_bindable_pam"]
         + row["n_hits_regulatory"] * weights["hits_regulatory"]
         + row["n_hits_within_mismatch"] * weights["hits_within_mismatch"]
-        + (weights["mismatch_reference"] - row["min_total_mismatch"])
+        + max(0, weights["mismatch_reference"] - row["min_total_mismatch"])
         * weights["min_total_mismatch"]
         + max(0.0, -row["worst_junction_ddg"] - 1.0) * weights["junction_ddg"], 2)
 

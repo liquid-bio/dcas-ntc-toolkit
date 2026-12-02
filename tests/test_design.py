@@ -200,3 +200,30 @@ def test_config_gc_quota_canonicalises_integer_entries():
     quota = Config({"select": {"gc_quota": [{"gc": 60, "n": 5},
                                             {"gc": 52.2, "n": 3}]}}).gc_quota()
     assert quota == {"60.0": 5, "52.2": 3}
+
+
+def test_mismatch_term_is_a_bounded_penalty():
+    """A candidate with no regulatory hit at all carries the sentinel 99.
+
+    Unclamped, (7 - 99) * 4 = -368 would outweigh every other term by two
+    orders of magnitude and decide the ranking on its own.
+    """
+    no_hit = rank_score(row("a", 60.9, mismatch=99), WEIGHTS)
+    far = rank_score(row("b", 60.9, mismatch=10), WEIGHTS)
+    at_reference = rank_score(row("c", 60.9, mismatch=7), WEIGHTS)
+    close = rank_score(row("d", 60.9, mismatch=4), WEIGHTS)
+
+    assert no_hit == far == at_reference == 0.0      # all simply far enough
+    assert close == 12.0                             # (7 - 4) * 4
+    assert min(no_hit, far, at_reference, close) >= 0.0
+
+    # a real penalty must still outrank "far enough"
+    with_a_hit = rank_score(row("e", 60.9, hits=1, mismatch=99), WEIGHTS)
+    assert with_a_hit > no_hit
+
+
+def test_clamping_does_not_change_scores_within_the_reference_range():
+    """Every candidate in the validated run sat at 2-7 mismatches."""
+    for mismatch in range(2, 8):
+        expected = (7 - mismatch) * WEIGHTS["min_total_mismatch"]
+        assert rank_score(row("x", 60.9, mismatch=mismatch), WEIGHTS) == expected
