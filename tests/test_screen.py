@@ -196,3 +196,18 @@ def test_crlf_line_endings_are_accepted(tmp_path):
     path = tmp_path / "win.csv"
     path.write_bytes(f"id,spacer\r\na,{CLEAN}\r\nb,{BAD_RE}\r\n".encode())
     assert [e["spacer"] for e in read_spacers(path)] == [CLEAN, BAD_RE]
+
+
+def test_mutual_distance_is_the_closest_other_of_the_same_length():
+    from ntcdesign.screen import annotate_mutual_distance
+    rows = [dict(spacer="AAAAA"), dict(spacer="AAAAT"), dict(spacer="GGGGG"),
+            dict(spacer="AAA")]
+    annotate_mutual_distance(rows)
+    assert [r["mutual_distance"] for r in rows] == [1, 1, 5, ""]
+
+
+def test_mutual_distance_on_a_single_spacer_is_blank():
+    from ntcdesign.screen import annotate_mutual_distance
+    rows = [dict(spacer="ACGTACGTACGTACGTACGTACG")]
+    annotate_mutual_distance(rows)
+    assert rows[0]["mutual_distance"] == ""

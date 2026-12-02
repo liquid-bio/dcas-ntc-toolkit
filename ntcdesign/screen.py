@@ -11,6 +11,7 @@ junction in the architecture is checked, which is the standard a newly designed
 spacer must meet to be usable in either position.
 """
 import csv
+from collections import defaultdict
 
 from .constraints import hamming
 from .fold import fold, fold_inputs, worst_junction_ddg
@@ -88,6 +89,31 @@ def junctions_for(ruleset, position, position_map):
     return [j for j in ruleset.junctions if j[0] in labels]
 
 
+def annotate_mutual_distance(rows):
+    """Closest other spacer of the same length, for each row.
+
+    One sweep per length group, updating both ends of each pair. The naive
+    version rebuilt the comparison list for every row, which made screening a
+    whole library quadratic in allocations as well as in comparisons.
+    """
+    by_length = defaultdict(list)
+    for row in rows:
+        by_length[len(row["spacer"])].append(row)
+
+    for group in by_length.values():
+        closest = [None] * len(group)
+        for i in range(len(group)):
+            left = group[i]["spacer"]
+            for j in range(i + 1, len(group)):
+                distance = hamming(left, group[j]["spacer"])
+                if closest[i] is None or distance < closest[i]:
+                    closest[i] = distance
+                if closest[j] is None or distance < closest[j]:
+                    closest[j] = distance
+        for row, distance in zip(group, closest):
+            row["mutual_distance"] = "" if distance is None else distance
+
+
 def screen(entries, ruleset, library=None, ddg_min=None, report_mutual=True,
            position_map=None, rnafold="RNAfold", log=print):
     """-> rows with the sequence verdict and every metric behind it."""
@@ -118,12 +144,7 @@ def screen(entries, ruleset, library=None, ddg_min=None, report_mutual=True,
             sequence_reasons="; ".join(bad)))
 
     if report_mutual:
-        for i, row in enumerate(rows):
-            same_length = [o for j, o in enumerate(rows)
-                           if j != i and len(o["spacer"]) == len(row["spacer"])]
-            row["mutual_distance"] = min(
-                (hamming(row["spacer"], o["spacer"]) for o in same_length),
-                default="")
+        annotate_mutual_distance(rows)
 
     failed = sum(r["sequence_verdict"] == "FAIL" for r in rows)
     log(f"screened {len(rows)} spacers: {len(rows) - failed} PASS, {failed} FAIL")
