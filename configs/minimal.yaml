@@ -54,9 +54,15 @@ gates:
 select:
   n_final: 20
   require_zero_genome_hits: true
+  # Achievable GC percentages depend on the spacer length: 45.0% exists at
+  # 20 nt (9/20) but not at 23 nt, whose neighbours are 43.5 and 47.8. With
+  # several lengths configured, list the bins each one can actually reach, or
+  # the lengths you left out can never be selected.
   gc_quota:
-    - {gc: 45.0, n: 10}
-    - {gc: 55.0, n: 10}
+    - {gc: 45.0, n: 5}    # 9/20
+    - {gc: 55.0, n: 5}    # 11/20
+    - {gc: 47.8, n: 5}    # 11/23
+    - {gc: 52.2, n: 5}    # 12/23
   weights:
     genome_hits: 3
     hits_bindable_pam: 5

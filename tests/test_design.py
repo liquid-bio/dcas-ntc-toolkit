@@ -165,7 +165,7 @@ def test_selection_is_ordered_and_identified():
 
 def test_gc_quota_parses_from_the_config_list_form():
     quota = cfg.load(MINIMAL_CONFIG).gc_quota()
-    assert quota == {"45.0": 10, "55.0": 10}
+    assert quota == {"45.0": 5, "55.0": 5, "47.8": 5, "52.2": 5}
 
 
 # ---- regressions ------------------------------------------------------------
@@ -272,3 +272,49 @@ def test_an_impossible_gc_range_says_so():
     ruleset = _cfg.load(path).ruleset()
     with pytest.raises(SystemExit, match="no GC count"):
         generate(ruleset, n_target=5, seed=1, log=lambda *a: None)
+
+
+def test_a_length_no_gc_bin_can_reach_is_reported():
+    """Achievable GC values depend on length: 45.0% exists at 20 nt, not at 23.
+    A bin list written for one length silently excludes the others."""
+    rows = ([row(f"a{i}", 45.0) for i in range(5)] +
+            [row(f"b{i}", 47.8) for i in range(5)])
+    for r in rows[:5]:
+        r["spacer"] = "A" * 20
+    for r in rows[5:]:
+        r["spacer"] = "A" * 23
+    messages = []
+    out = select(rows, n_final=3, gc_quota={"45.0": 3}, weights=WEIGHTS,
+                 log=messages.append)
+    assert {len(r["spacer"]) for r in out} == {20}
+    assert any("length 23 nt" in m for m in messages), messages
+
+
+def test_a_quota_larger_than_n_final_is_scaled_not_overshot():
+    """Returning more controls than were asked for is never right, and
+    truncating the GC-ordered result would drop the high end wholesale."""
+    rows = ([row(f"a{i}", 45.0) for i in range(10)] +
+            [row(f"b{i}", 55.0) for i in range(10)])
+    messages = []
+    out = select(rows, n_final=6, gc_quota={"45.0": 10, "55.0": 10},
+                 weights=WEIGHTS, log=messages.append)
+    assert len(out) == 6
+    counts = {}
+    for r in out:
+        counts[r["gc_percent"]] = counts.get(r["gc_percent"], 0) + 1
+    assert counts == {45.0: 3, 55.0: 3}, counts
+    assert any("scaling the bins down" in m for m in messages)
+
+
+def test_an_exact_quota_is_untouched():
+    """The validated run's quota summed to n_final; that path must not move."""
+    rows = ([row(f"a{i}", 45.0) for i in range(10)] +
+            [row(f"b{i}", 55.0) for i in range(10)])
+    messages = []
+    out = select(rows, n_final=6, gc_quota={"45.0": 2, "55.0": 4},
+                 weights=WEIGHTS, log=messages.append)
+    counts = {}
+    for r in out:
+        counts[r["gc_percent"]] = counts.get(r["gc_percent"], 0) + 1
+    assert counts == {45.0: 2, 55.0: 4}
+    assert not any("scaling" in m for m in messages)

@@ -209,7 +209,35 @@ def select(rows, n_final, gc_quota, weights, require_zero_hits=True, log=print):
         log(f"   WARNING: no candidate sits in GC bin(s) {', '.join(unmatched)}; "
             f"available bins are {', '.join(sorted(by_gc))}")
 
+    # Achievable GC percentages depend on the length: 45.0% exists at 20 nt and
+    # not at 23 nt, where the neighbours are 43.5 and 47.8. With mixed lengths a
+    # bin list written for one of them quietly excludes the others entirely.
+    pool_lengths = {len(r["spacer"]) for r in pool}
+    binned_lengths = {len(r["spacer"]) for gc in quota for r in by_gc[gc]}
+    shut_out = sorted(pool_lengths - binned_lengths)
+    if shut_out:
+        log(f"   WARNING: no GC bin matches any candidate of length "
+            f"{', '.join(str(n) for n in shut_out)} nt, so none can be "
+            f"selected. Achievable percentages differ by length -- give each "
+            f"length its own bins.")
+
     allocated = {gc: min(n, len(by_gc[gc])) for gc, n in quota.items()}
+
+    # A quota adding up to more than n_final would otherwise return more
+    # controls than were asked for. Scale it down by largest remainder rather
+    # than truncating the result, which is ordered by GC and would drop the
+    # high-GC end wholesale.
+    total = sum(allocated.values())
+    if total > n_final:
+        log(f"   quota sums to {total} but n_final is {n_final}; "
+            f"scaling the bins down proportionally")
+        exact = {gc: n_final * a / total for gc, a in allocated.items()}
+        allocated = {gc: int(v) for gc, v in exact.items()}
+        order = sorted(exact, key=lambda gc: exact[gc] - int(exact[gc]),
+                       reverse=True)
+        for gc in order[:n_final - sum(allocated.values())]:
+            allocated[gc] += 1
+
     while sum(allocated.values()) < n_final:
         room = {gc: len(by_gc[gc]) - allocated[gc] for gc in quota
                 if len(by_gc[gc]) > allocated[gc]}
