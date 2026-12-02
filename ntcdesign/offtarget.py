@@ -142,6 +142,13 @@ def run(infile, outfile, device="C", binary="cas-offinder"):
     partial = outfile.with_name(f"{outfile.name}.{os.getpid()}.partial")
     try:
         subprocess.run([binary, str(infile), device, str(partial)], check=True)
+    except FileNotFoundError:
+        partial.unlink(missing_ok=True)
+        raise SystemExit(
+            f"{binary} not found. The off-target scans need Cas-OFFinder:\n"
+            f"  conda install -c bioconda cas-offinder\n"
+            f"Or point tools.cas_offinder at it, or run the scans yourself --\n"
+            f"the manifest lists every command.")
     except BaseException:
         partial.unlink(missing_ok=True)
         raise

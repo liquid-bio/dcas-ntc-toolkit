@@ -203,3 +203,19 @@ def test_omitting_the_config_is_an_error_except_for_config_itself():
     with pytest.raises(SystemExit):
         main(["screen", "x", "-o", "y"])
     main(["config"])                     # no -c needed
+
+
+def test_a_missing_rnafold_explains_itself(tmp_path):
+    """The README's first example is a screen, and a reader without ViennaRNA
+    used to meet a raw traceback."""
+    from ntcdesign.fold import fold
+    with pytest.raises(SystemExit, match="conda install -c bioconda viennarna"):
+        fold(["ACGU"], binary="definitely-not-rnafold")
+
+
+def test_a_missing_cas_offinder_explains_itself(tmp_path):
+    from ntcdesign.offtarget import run
+    with pytest.raises(SystemExit, match="conda install -c bioconda cas-offinder"):
+        run(tmp_path / "in.txt", tmp_path / "out.tsv",
+            binary="definitely-not-cas-offinder")
+    assert not list(tmp_path.glob("*.partial"))

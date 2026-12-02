@@ -63,6 +63,10 @@ Two external tools are needed for the full pipeline and are not bundled:
 - [ViennaRNA](https://www.tbi.univie.ac.at/RNA/) (`RNAfold`) — junction folding energy
 - [Cas-OFFinder](https://github.com/snugel/cas-offinder) — genome-wide off-target search
 
+```bash
+conda install -c bioconda viennarna cas-offinder
+```
+
 `ntc screen` needs RNAfold only when the architecture has scaffold junctions to
 fold; with `junctions: []` it needs neither.
 

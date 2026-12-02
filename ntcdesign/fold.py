@@ -26,10 +26,19 @@ def fold(sequences, temperature=37, binary="RNAfold", batch=20000):
     energies = {}
     for i in range(0, len(sequences), batch):
         chunk = sequences[i:i + batch]
-        result = subprocess.run(
-            [binary, "--noPS", "-T", str(temperature)],
-            input="\n".join(chunk) + "\n",
-            capture_output=True, text=True, check=True)
+        try:
+            result = subprocess.run(
+                [binary, "--noPS", "-T", str(temperature)],
+                input="\n".join(chunk) + "\n",
+                capture_output=True, text=True, check=True)
+        except FileNotFoundError:
+            raise SystemExit(
+                f"{binary} not found. The junction folding gate needs "
+                f"ViennaRNA:\n"
+                f"  conda install -c bioconda viennarna\n"
+                f"Or point tools.rnafold at it, or use a config whose "
+                f"architecture.junctions is empty -- `ntc config minimal` is "
+                f"one -- which skips folding entirely.")
         found = [float(m.group(1)) for line in result.stdout.splitlines()
                  if (m := ENERGY.search(line))]
         assert len(found) == len(chunk), (len(found), len(chunk))
