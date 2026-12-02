@@ -23,6 +23,24 @@ Two workflows:
 Both run on the same rule engine, so a designed control and a purchased one are
 held to the same standard.
 
+## Status
+
+**Version 0.2.0 — early, actively developed. Interfaces, config keys and output
+column names may change between versions without a deprecation period.** Pin a
+commit if you depend on them.
+
+Being explicit about what has and has not been exercised, because "it runs" and
+"it has been checked" are different claims:
+
+| Level of checking | What it covers |
+|---|---|
+| **Validated against a real run** | The enAsCas12a two-spacer path end to end. Generation reproduces 3,113 candidates in the same order with identical GC and folding values; selection reproduces the same 100 controls with the same ranking scores. |
+| **Exercised on a synthetic genome** | The SpCas9 3′-PAM path, mixed spacer lengths, GFF3 and BED inputs, windowed and whole-contig scans, and the full `generate → scan → score → finalize` chain. |
+| **Not yet exercised** | GPU execution (`run-scans --device G`); production-scale GFF3 from Ensembl or GENCODE; `also_scan` patterns that are neither bindable nor all-N; anything above a few hundred candidates outside the one validated run. |
+
+If you hit something wrong, please open an issue — a failing input is more
+useful than a workaround.
+
 ## Install
 
 ```bash
